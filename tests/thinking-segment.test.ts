@@ -108,14 +108,17 @@ test("thinking segment honors per-level colors for high through max", () => {
   assert.equal(max.content, `${hexAnsi("#333333")}thinking:max\x1b[0m`);
 });
 
-test("model appends Session Fast after the inline thinking level", () => {
+test("model appends a light green Session Fast lightning icon after the inline thinking level", () => {
   const context = createSegmentContext("low", { model: "#555555", thinkingLow: "#333333" });
   context.model = { id: "gpt-5.6-sol", name: "GPT-5.6 Sol", provider: "openai-codex", reasoning: true };
   context.extensionStatuses = new Map([[FAST_MODE_STATUS_KEY, "fast"]]);
   context.options = { model: { showThinkingLevel: true } };
 
-  assert.match(stripAnsi(renderSegment("model", context).content), /GPT-5\.6 Sol:low:fast$/);
-  assert.ok(renderSegment("model", context).content.endsWith(`${hexAnsi("#89d281")}:fast\x1b[0m`));
+  assert.match(stripAnsi(renderSegment("model", context).content), /GPT-5\.6 Sol:low:⚡︎$/);
+  assert.ok(renderSegment("model", context).content.endsWith(`${hexAnsi("#89d281")}:⚡︎\x1b[0m`));
+
+  context.extensionStatuses.clear();
+  assert.match(stripAnsi(renderSegment("model", context).content), /GPT-5\.6 Sol:low$/);
 });
 
 test("model keeps its own color while inline thinking uses the level color", () => {

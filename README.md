@@ -505,7 +505,7 @@ Set `powerline.workingVibes.color` to a Pi theme color such as `accent` or `warn
 
 ## Thinking Level Display
 
-By default, the live thinking level is appended to the model name, such as `GPT-5.6 Sol:xhigh`; `off` adds no suffix. When pi-subagents Session Fast is enabled, a light green `:fast` is appended after the thinking level, for example `GPT-5.6 Sol:xhigh:fast`. The model name keeps the model color while the thinking suffix uses the same per-level color as the standalone thinking segment, including rainbow styling for `high`, `xhigh`, and `max`. Configure `model.showThinkingLevel: false` to hide the thinking suffix.
+By default, the live thinking level is appended to the model name, such as `GPT-5.6 Sol:xhigh`; `off` adds no suffix. When pi-subagents Session Fast is enabled, a light green `:⚡︎` is appended after the thinking level, for example `GPT-5.6 Sol:xhigh:⚡︎`. The lightning icon uses text presentation to retain the status color rather than an emoji color. The model name keeps the model color while the thinking suffix uses the same per-level color as the standalone thinking segment, including rainbow styling for `high`, `xhigh`, and `max`. Configure `model.showThinkingLevel: false` to hide the thinking suffix.
 
 The standalone `thinking` segment remains supported for custom layouts and keeps its per-level colors:
 
@@ -662,4 +662,4 @@ Add `modelColors` to `extensions/powerline-footer/theme.json` in your agent dire
 
 Rules are tried in order; the first match wins. `model` exactly matches the original display name, model id, or `provider/id` (case-sensitive). `pattern` is a JavaScript regular expression, without `/` delimiters, matched case-insensitively against those same values. Put specific exceptions before family patterns. JSON requires backslashes to be escaped, for example `"^gpt-6\\.1-"`. If a rule has both selectors, `model` is used. Invalid regexes and malformed rules are ignored.
 
-Colors accept Pi theme color names or `#RRGGBB`. Unmatched models keep the preset or `colors.model` color. Only the footer model label changes; thinking, `:fast`, and quota suffixes keep their colors. Use `/reload` after editing.
+Colors accept Pi theme color names or `#RRGGBB`. Unmatched models keep the preset or `colors.model` color. Only the footer model label changes; thinking, `:⚡︎`, and quota suffixes keep their colors. Use `/reload` after editing.

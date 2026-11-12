@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+## [0.21.0-z3] - 2026-11-12
+
+### Changed
+- **Session Fast indicator** — Display a text-style lightning icon (`:⚡︎`) instead of `:fast`, retaining the light green color and existing `/fast` behavior.
+
 ## [0.21.0-z2] - 2026-10-30
 
 ### Added
