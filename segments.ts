@@ -108,7 +108,7 @@ const modelSegment: StatusLineSegment = {
     }
 
     if (hasFastModeStatus(ctx)) {
-      content += applyColor(ctx.theme, "#89d281", ":fast");
+      content += applyColor(ctx.theme, "#89d281", ":⚡︎");
     }
 
     const quotas = ctx.model?.provider === "openai-codex"
