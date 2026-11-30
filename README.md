@@ -31,9 +31,9 @@ Customizes the default [pi](https://github.com/badlogic/pi-mono) editor with a p
 
 **Git integration** — Async status fetching with 1s cache TTL. Automatically invalidates on file writes/edits. Shows branch, staged (+), unstaged (*), and untracked (?) counts.
 
-**Context awareness** — Color-coded warnings above 70% (yellow) and above 90% (red) context usage. During streaming, the context segment refreshes from live assistant usage instead of waiting for the next turn. Auto-compact indicator when enabled. If `pi-custom-compaction` is installed and enabled, the powerline automatically hides native context segments so the footer does not show stale post-summary usage.
+**Context awareness** — Color-coded warnings above 70% (yellow) and above 90% (red) context usage by default. Set `powerline.warnPercent` and `powerline.errorPercent` to change the thresholds. During streaming, the context segment refreshes from live assistant usage instead of waiting for the next turn. Auto-compact indicator when enabled. If `pi-custom-compaction` is installed and enabled, the powerline automatically hides native context segments so the footer does not show stale post-summary usage.
 
-**Token intelligence** — Smart formatting (1.2k, 45M), used/max/percentage context display, subscription detection, configurable subscription cost display, weekly ChatGPT Codex quota, and five-hour/weekly Claude subscription quota.
+**Token intelligence** — Smart formatting (1.2k, 45M), used/max/percentage context display, subscription detection, configurable subscription cost display, and five-hour/weekly Codex and Claude subscription quota.
 
 **Sticky bash mode** — Toggle bash mode with `ctrl+shift+b` or `/bash-mode`. It keeps a managed shell session alive for the current pi session, shows a dedicated `shell_mode` segment, streams command output into an embedded transcript below the editor, and lets `cd` or exported state persist across commands.
 
@@ -205,7 +205,7 @@ Use `powerline.layout` to override segment order and grouping while keeping the 
 
 A present `left`, `right`, or `secondary` array replaces that preset group exactly; an empty array clears it. Omitted groups keep the preset entries and automatically append custom items by their configured `position`. Explicitly listing a segment moves it out of omitted preset groups, and explicitly placed custom items are not auto-appended elsewhere. `disabledSegments` is applied after layout. `separator` accepts any style listed below; omit it to keep the preset’s separator.
 
-`right` segments are pinned to the terminal's right edge. They reserve their rendered width first; left and secondary segments use the remaining space and overflow to the secondary line when needed. Some segments are hidden when they have no value. Subscription quota is rendered inside `model` for supported main providers: weekly capacity for `openai-codex`, and five-hour/weekly capacity for `claude-code` or OAuth-authenticated `anthropic`. The standalone `thinking` segment remains available for layouts that want the separate indicator. Unknown entries are ignored with a startup warning. The old fixed `custom` preset has been removed; combine any preset with `layout` instead.
+`right` segments are pinned to the terminal's right edge. They reserve their rendered width first; left and secondary segments use the remaining space and overflow to the secondary line when needed. Some segments are hidden when they have no value. The `model` segment includes available five-hour and weekly subscription capacity for `openai-codex`, `claude-code`, and OAuth-authenticated `anthropic`. The standalone `thinking` segment remains available for layouts that want the separate indicator. Unknown entries are ignored with a startup warning. The old fixed `custom` preset has been removed; combine any preset with `layout` instead.
 
 Set `powerline.padding` to an integer from `0` to `8` to control the outer spaces on each edge of every primary and secondary bar row (including wrapped rows). The default is `1`, preserving the existing layout; malformed or out-of-range values fall back to `1`. Use `0` for a flush-left bar:
 
@@ -219,7 +219,9 @@ Set `powerline.padding` to an integer from `0` to `8` to control the outer space
 
 Padding does not change segment-internal spacing, separators, or editor, transcript, and queue-preview spacing. String preset shorthand keeps the default padding of `1`.
 
-By default, segments that don't fit on the secondary line are dropped. Set `"secondaryOverflow": "wrap"` in `powerline` to continue them on extra lines below instead. A single segment wider than the terminal is still hidden. The default is `"drop"`.
+By default, segments that do not fit on the secondary line are dropped. Set `"secondaryOverflow": "wrap"` to continue them across additional rows. An optional positive integer `powerline.maxRows` caps just those overflow rows, not the primary bar. A segment wider than an entire row is still hidden.
+
+The rounded editor leaves one blank row below its frame. Pi autocomplete appears after that gap and retains its normal keyboard and mouse controls.
 
 Pi's working, compaction, summarization, and retry indicators appear in the editor's top border by default. Set `"workingIndicatorPlacement": "above-powerline"` to show them on Pi's separate status row above the Powerline bar and editor instead. Working Vibes messages follow the same placement. The default is `"editor-border"`.
 
@@ -248,11 +250,11 @@ For a compact current footer setup:
 
 Use `"model": { "display": "qualified" }` when two providers expose models with the same display name. Set `model.showThinkingLevel` to `false` to hide the inline suffix. Explicit custom layouts containing the standalone `thinking` segment suppress the preset's inline suffix unless `showThinkingLevel: true` is also explicitly configured.
 
-The `model` segment shows remaining subscription capacity with the same styling across providers: green normally, yellow below 25%, and red below 10%, followed by a compact dim reset countdown. For ChatGPT-backed `openai-codex` main models, it shows `week:87% (6d)`. The weekly window is identified by its duration, whether Codex returns it as `primary_window` or `secondary_window`.
+The `model` segment shows remaining subscription capacity with the same styling across providers: green normally, yellow below 25%, and red below 10%, followed by a compact dim reset countdown. For ChatGPT-backed `openai-codex` main models, both windows appear when available: `5h:80% (2h) · week:24% (6d)`. Codex windows are identified by duration rather than their `primary_window` or `secondary_window` position.
 
-For `claude-code` and OAuth-authenticated `anthropic` main models, it shows both available windows, for example `5h:80% (2h) week:24% (6d)`. These are the account's aggregate five-hour and seven-day limits, not model-specific weekly buckets. `claude-code` uses the existing access token in Claude Code's `.credentials.json` under `PI_CLAUDE_CODE_CONFIG_DIR`, `CLAUDE_CONFIG_DIR`, or `~/.claude`; the footer never copies, writes, or refreshes that token. Native `anthropic` uses Pi's OAuth credential instead. API-key and gateway models such as CMH do not display local Claude subscription capacity.
+For `claude-code` and OAuth-authenticated `anthropic` main models, it shows both available windows, for example `5h:80% (2h) · week:24% (6d)`. These are the account's aggregate five-hour and seven-day limits, not model-specific weekly buckets. `claude-code` uses the existing access token in Claude Code's `.credentials.json` under `PI_CLAUDE_CODE_CONFIG_DIR`, `CLAUDE_CONFIG_DIR`, or `~/.claude`; the footer never copies, writes, or refreshes that token. Native `anthropic` uses Pi's OAuth credential instead. API-key and gateway models such as CMH do not display local Claude subscription capacity.
 
-Quota queries run in the background at session start, model selection, and agent completion, using Pi's network/proxy configuration. Missing credentials, unavailable windows, and failed requests hide the corresponding indicators rather than assuming full capacity. Claude's usage endpoint is not a stable public API and may change. Quota rendering is independent of `cost`, so billable API subagent costs can remain visible. Legacy `weekly_quota` layout entries remain accepted but render nothing.
+Quota queries run in the background at session start, model selection, and agent completion, using Pi's network/proxy configuration. Reset countdowns repaint every 60 seconds while idle without making another quota request. Missing credentials, unavailable windows, and failed requests hide the corresponding indicators rather than assuming full capacity. Claude's usage endpoint is not a stable public API and may change. Quota rendering is independent of `cost`, so billable API subagent costs can remain visible. Legacy `weekly_quota` layout entries remain accepted but render nothing.
 
 `cost.currency` accepts `USD`, `CNY`, `EUR`, `GBP`, `JPY`, `CAD`, `AUD`, `CHF`, `INR`, or `KRW`. Pi reports costs in USD; non-USD display uses a keyless USD FX rate fetched in the background and cached for 24 hours under the Pi agent directory. If no cached rate is available yet, the cost segment renders `-- CODE` until a later footer refresh can use the fetched rate.
 
@@ -278,10 +280,14 @@ Segment display formats (opt-in; defaults match the historical rendering):
 {
   "powerline": {
     "context": { "format": "percent" },
+    "warnPercent": 65,
+    "errorPercent": 85,
     "cache_read": { "format": "both" }
   }
 }
 ```
+
+`warnPercent` and `errorPercent` are percentages from `0` to `100`. Context text changes color when actual usage exceeds a threshold, regardless of the display format. The defaults are `70` and `90`; if the effective warning is not lower than the error threshold, both revert to their defaults.
 
 ## Bash mode
 
@@ -505,7 +511,7 @@ Set `powerline.workingVibes.color` to a Pi theme color such as `accent` or `warn
 
 ## Thinking Level Display
 
-By default, the live thinking level is appended to the model name, such as `GPT-5.6 Sol:xhigh`; `off` adds no suffix. When pi-subagents Session Fast is enabled, a light green `:⚡︎` is appended after the thinking level, for example `GPT-5.6 Sol:xhigh:⚡︎`. The lightning icon uses text presentation to retain the status color rather than an emoji color. The model name keeps the model color while the thinking suffix uses the same per-level color as the standalone thinking segment, including rainbow styling for `high`, `xhigh`, and `max`. Configure `model.showThinkingLevel: false` to hide the thinking suffix.
+By default, the live thinking level is appended to the model name, such as `GPT-5.6 Sol:xhigh`; `off` adds no suffix. When pi-subagents reports Session Fast, a text-style lightning icon appears between the model and effort, for example `GPT-5.6 Sol ⚡︎:xhigh`. It is light green when active for the current model, dim when enabled for the session but inactive on the current model, and absent when off. The model name keeps the model color while the thinking suffix uses the same per-level color as the standalone thinking segment, including rainbow styling for `high`, `xhigh`, and `max`. Configure `model.showThinkingLevel: false` to hide the thinking suffix.
 
 The standalone `thinking` segment remains supported for custom layouts and keeps its per-level colors:
 
@@ -535,7 +541,7 @@ Configure via preset options: `path: { mode: "full" }`
 
 ## Git polling
 
-By default the git segment polls both branch and dirty state. If background `git status --porcelain` calls interfere with your workflow, use branch-only polling:
+By default the git segment polls both branch and dirty state using read-only `git status --porcelain=v1 -z`. If status is unavailable, the branch remains dim instead of appearing clean. To show the branch without dirty counts, use branch-only polling:
 
 ```json
 {
@@ -662,4 +668,21 @@ Add `modelColors` to `extensions/powerline-footer/theme.json` in your agent dire
 
 Rules are tried in order; the first match wins. `model` exactly matches the original display name, model id, or `provider/id` (case-sensitive). `pattern` is a JavaScript regular expression, without `/` delimiters, matched case-insensitively against those same values. Put specific exceptions before family patterns. JSON requires backslashes to be escaped, for example `"^gpt-6\\.1-"`. If a rule has both selectors, `model` is used. Invalid regexes and malformed rules are ignored.
 
-Colors accept Pi theme color names or `#RRGGBB`. Unmatched models keep the preset or `colors.model` color. Only the footer model label changes; thinking, `:⚡︎`, and quota suffixes keep their colors. Use `/reload` after editing.
+Colors accept Pi theme color names or `#RRGGBB`. Unmatched models keep the preset or `colors.model` color. Only the footer model label changes; thinking, the Fast badge, and quota windows keep their own colors. Use `/reload` after editing.
+
+### Per-model icons
+
+Set `powerline.modelIcons` in Pi settings, or set `modelIcons` at the top level of the plugin's `theme.json`:
+
+```json
+{
+  "modelIcons": [
+    { "pattern": "^deepseek", "icon": "🐳" },
+    { "pattern": "^gpt", "icon": "⚛️" },
+    { "pattern": "^claude", "icon": "✳" },
+    { "pattern": "^gemini", "icon": "✦" }
+  ]
+}
+```
+
+The first case-insensitive regex to match the raw model ID wins. Icons use their natural width (one to eight cells), followed by one space. Bare text-default emoji such as `✳` use an explicit emoji presentation so their width is stable. Invalid rules are skipped and unmatched models use `icons.model` or the preset icon. A settings array takes precedence over the theme array; `[]` disables theme rules without disabling the global icon.

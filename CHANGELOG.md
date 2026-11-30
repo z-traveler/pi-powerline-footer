@@ -2,6 +2,20 @@
 
 ## [Unreleased]
 
+## [0.22.0-z1] - 2026-11-30
+
+Rebased the downstream footer on upstream 0.22.0.
+
+### Added
+- Ordered per-model icon rules, context color thresholds, and an optional cap on wrapped overflow rows.
+- Codex five-hour capacity next to the weekly limit. Subscription countdowns repaint locally each minute without polling a provider.
+
+### Fixed
+- Session Fast uses a dim or light green ` ⚡︎` before the effort suffix.
+- Long editor drafts wrap at word boundaries. The rounded frame has a blank row below it without moving completion hit targets.
+- Git polling no longer displays a repository as clean when status fails or times out. NUL-delimited status records handle rename and copy paths without counting them twice.
+- Pi 1.7 retains the Working Vibes system prompt and user-message queue handling.
+
 ## [0.21.0-z3] - 2026-11-12
 
 ### Changed
