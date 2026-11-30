@@ -1238,6 +1238,7 @@ export function computeResponsiveLayout(
     if (secondaryWidth + neededWidth > availableWidth) {
       if (!wrap) break;
       if (baseOverhead + seg.width > availableWidth) continue;
+      if (config.maxRows !== undefined && secondaryRows.length >= config.maxRows) break;
       row = [];
       secondaryRows.push(row);
       secondaryWidth = baseOverhead;

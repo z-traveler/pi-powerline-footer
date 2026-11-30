@@ -2,7 +2,7 @@ import { hostname as osHostname } from "node:os";
 import { basename } from "node:path";
 import { stripTerminalSequences, visibleWidth } from "@earendil-works/pi-tui";
 import type { BuiltinStatusLineSegmentId, RenderedSegment, RequestCacheUsage, SegmentContext, SemanticColor, StatusLineSegment, StatusLineSegmentId } from "./types.ts";
-import { normalizeCompactExtensionStatus, normalizeExtensionStatusValue } from "./powerline-config.ts";
+import { DEFAULT_CONTEXT_THRESHOLDS, normalizeCompactExtensionStatus, normalizeExtensionStatusValue } from "./powerline-config.ts";
 import { fg, applyColor, resolveModelColor } from "./theme.ts";
 import { getIcons, SEP_DOT } from "./icons.ts";
 import { formatUsdCost } from "./currency-rates.ts";
@@ -420,9 +420,10 @@ const contextPctSegment: StatusLineSegment = {
     let content: string;
     const colored = (semantic: "context" | "contextWarn" | "contextError") =>
       percentOnly ? color(ctx, semantic, text) : withIcon(icons.context, color(ctx, semantic, text));
-    if (hasKnownUsage && contextPercent > 90) {
+    const { warnPercent = DEFAULT_CONTEXT_THRESHOLDS.warnPercent, errorPercent = DEFAULT_CONTEXT_THRESHOLDS.errorPercent } = ctx.options.context ?? {};
+    if (hasKnownUsage && contextPercent > errorPercent) {
       content = colored("contextError");
-    } else if (hasKnownUsage && contextPercent > 70) {
+    } else if (hasKnownUsage && contextPercent > warnPercent) {
       content = colored("contextWarn");
     } else {
       content = colored("context");

@@ -275,13 +275,14 @@ test("responsive secondary content is owned exclusively by the footer", async ()
   }
 });
 
-async function renderSecondaryOverflowFooter(secondaryOverflow: string | undefined, width: number): Promise<string[]> {
+async function renderSecondaryOverflowFooter(secondaryOverflow: string | undefined, width: number, maxRows?: number): Promise<string[]> {
   const root = mkdtempSync(join(tmpdir(), "powerline-secondary-overflow-"));
   const statuses = new Map([["alpha", "alpha-one"], ["wide", "this-status-is-far-too-wide"], ["bravo", "bravo-two"], ["charlie", "charlie-3"]]);
   writeFileSync(join(root, "settings.json"), JSON.stringify({
     powerline: {
       welcome: false,
       ...(secondaryOverflow === undefined ? {} : { secondaryOverflow }),
+      maxRows,
       layout: { left: ["model"], right: [], secondary: [...statuses.keys()].map((id) => `custom:${id}`) },
       customItems: [...statuses.keys()].map((id) => ({ id, position: "secondary" })),
     },
@@ -318,6 +319,12 @@ test("secondary overflow drops the row tail by default and wraps it onto extra r
     "wrap keeps order, continues on new rows, and skips a segment too wide for any row",
   );
   assert.deepEqual(await renderSecondaryOverflowFooter("wrap", 200), [], "no overflow renders no footer rows");
+});
+
+test("maxRows caps wrapped overflow rows while still skipping an over-wide segment", async () => {
+  const visibleRows = (rows: string[]) => rows.map((row) => row.replace(/\x1b\[[0-9;]*m/g, "").trim());
+  assert.deepEqual(visibleRows(await renderSecondaryOverflowFooter("wrap", 16, 2)), ["alpha-one", "bravo-two"]);
+  assert.deepEqual(visibleRows(await renderSecondaryOverflowFooter("wrap", 16, 0)), ["alpha-one", "bravo-two", "charlie-3"]);
 });
 
 test("outer padding applies to responsive primary and wrapped rows with ANSI and Unicode widths", async () => {

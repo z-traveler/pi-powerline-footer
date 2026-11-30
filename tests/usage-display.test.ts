@@ -68,6 +68,23 @@ test("an unreadable Git status shows the branch in a neutral color, not the clea
   assert.equal(renderSegment("git", clean).content, "<success>⎇ main</success>");
 });
 
+test("configured context warning and error thresholds keep the exact boundary semantics", () => {
+  const renderContext = (settings: Record<string, unknown>, percent: number) => {
+    const { segmentOptions } = parsePowerlineConfig({ context: { format: "percent" }, ...settings }, ["default"]);
+    return renderSegment("context_pct", createSegmentContext(segmentOptions, {
+      contextTokens: 12300, contextWindow: 20000, contextPercent: percent,
+      theme: { fg: (color, text) => `<${color}>${text}</${color}>` },
+    })).content;
+  };
+  const thresholds = { warnPercent: 55, errorPercent: 80 };
+  assert.equal(renderContext(thresholds, 55), "<dim>55%</dim>");
+  assert.equal(renderContext(thresholds, 56), "<warning>56%</warning>");
+  assert.equal(renderContext(thresholds, 80), "<warning>80%</warning>");
+  assert.equal(renderContext(thresholds, 81), "<error>81%</error>");
+  assert.equal(renderContext({ warnPercent: 95, errorPercent: 80 }, 68), "<dim>68%</dim>");
+  assert.equal(renderContext({ warnPercent: -1, errorPercent: "80" }, 90), "<warning>90%</warning>");
+});
+
 // ── context_pct format ──────────────────────────────────────────────────────
 
 test("context_pct defaults to the demo percentage/window rendering", () => {

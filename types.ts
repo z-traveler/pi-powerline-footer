@@ -116,7 +116,7 @@ export interface StatusLineSegmentOptions {
   };
   time?: { format?: "12h" | "24h"; showSeconds?: boolean };
   cost?: { subscriptionDisplay?: "subscription" | "reported-cost" | "both" | "billable-cost"; currency?: CostCurrencyCode };
-  context?: { format?: "full" | "percent" };
+  context?: { format?: "full" | "percent"; warnPercent?: number; errorPercent?: number };
   cache_read?: { format?: "tokens" | "percent" | "both" | "request" | "session-request" };
 }
 

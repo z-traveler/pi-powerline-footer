@@ -7,6 +7,7 @@ import type { ColorValue, CustomItemPosition, CustomStatusItem, PowerlinePlaceme
 export type CompactPromptMode = "queue" | "native";
 export type SecondaryOverflow = "drop" | "wrap";
 export type WorkingIndicatorPlacement = "editor-border" | "above-powerline";
+export const DEFAULT_CONTEXT_THRESHOLDS = { warnPercent: 70, errorPercent: 90 } as const;
 
 export interface PowerlineConfig {
   preset: StatusLinePreset;
@@ -22,6 +23,7 @@ export interface PowerlineConfig {
   padding: number;
   secondaryOverflow: SecondaryOverflow;
   invalidSecondaryOverflow: string | null;
+  maxRows?: number;
   workingIndicatorPlacement: WorkingIndicatorPlacement;
   invalidWorkingIndicatorPlacement: string | null;
   welcome: boolean;
@@ -319,6 +321,14 @@ function normalizeSegmentOptions(raw: Record<string, unknown>): StatusLineSegmen
     };
   }
 
+  if (raw.warnPercent !== undefined || raw.errorPercent !== undefined) {
+    const percent = (value: unknown, fallback: number) =>
+      typeof value === "number" && value >= 0 && value <= 100 ? value : fallback;
+    const warnPercent = percent(raw.warnPercent, DEFAULT_CONTEXT_THRESHOLDS.warnPercent);
+    const errorPercent = percent(raw.errorPercent, DEFAULT_CONTEXT_THRESHOLDS.errorPercent);
+    if (warnPercent < errorPercent) options.context = { ...options.context, warnPercent, errorPercent };
+  }
+
   if (isRecord(raw.cache_read)) {
     options.cache_read = {
       ...(raw.cache_read.format === "tokens" || raw.cache_read.format === "percent" || raw.cache_read.format === "both"
@@ -409,6 +419,7 @@ export function parsePowerlineConfig(value: unknown, presets: readonly StatusLin
       : defaultConfig.padding,
     secondaryOverflow,
     invalidSecondaryOverflow,
+    ...(typeof value.maxRows === "number" && Number.isSafeInteger(value.maxRows) && value.maxRows >= 1 ? { maxRows: value.maxRows } : {}),
     workingIndicatorPlacement,
     invalidWorkingIndicatorPlacement,
     welcome: value.welcome !== false,
