@@ -1,7 +1,7 @@
 import { fileURLToPath } from "node:url";
 import { CustomEditor, type KeybindingsManager } from "@earendil-works/pi-coding-agent";
 import { isKeyRelease, matchesKey, visibleWidth, truncateToWidth } from "@earendil-works/pi-tui";
-import type { AutocompleteProvider } from "@earendil-works/pi-tui";
+import type { AutocompleteProvider, TuiMouseEvent, TuiMouseEventResult } from "@earendil-works/pi-tui";
 import { matchesConfiguredShortcut } from "../shortcuts.ts";
 import type { GhostSuggestion } from "./types.ts";
 
@@ -106,6 +106,7 @@ function resetShellHistoryBrowse(state: object): void {
 }
 
 export class BashModeEditor extends CustomEditor {
+  roundedFrame?: { width: number; leadingRows: number; visibleLines: number; inputInset: number };
   private readonly keybindingsRef: KeybindingsManager;
   private readonly optionsRef: BashModeEditorOptions;
   private wrappedProviderInstalled = false;
@@ -141,6 +142,15 @@ export class BashModeEditor extends CustomEditor {
     if (!this.embedWorkingStatus || Reflect.get(this, "workingStatusIndicator") == null) return null;
     const scrollOffset = Reflect.get(this, "scrollOffset");
     return this.renderTopBorder(width, typeof scrollOffset === "number" ? scrollOffset : 0);
+  }
+
+  handleMouse(event: TuiMouseEvent): TuiMouseEventResult | undefined {
+    const frame = this.roundedFrame;
+    if (!frame) return super.handleMouse?.(event);
+    // The body has side rails; trailing native completion rows do not.
+    const y = event.y - frame.leadingRows;
+    const x = y > 0 && y <= frame.visibleLines ? event.x - frame.inputInset : event.x;
+    return super.handleMouse?.({ ...event, x, y, width: frame.width, height: event.height - frame.leadingRows });
   }
 
   setAutocompleteProvider(provider: AutocompleteProvider): void {

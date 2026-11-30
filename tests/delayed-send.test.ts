@@ -23,7 +23,9 @@ async function editorHarness(t: test.TestContext, powerline: Record<string, unkn
       getEditorText: () => editor.getText(),
       setEditorComponent(factory?: (tui: object, theme: object, keys: object) => Editor) {
         if (!factory) return;
-        editor = factory({ requestRender() {}, terminal: { columns: 80, rows: 24 } }, { borderColor: (text: string) => text }, KeybindingsManager.create());
+        const plain = (text: string) => text;
+        const editorTheme = { borderColor: plain, selectList: { selectedPrefix: plain, selectedText: plain, description: plain, scrollInfo: plain, noMatch: plain } };
+        editor = factory({ requestRender() {}, terminal: { columns: 80, rows: 24 } }, editorTheme, KeybindingsManager.create());
         // Pi wires its submit handler onto the extension editor after the factory returns.
         editor.onSubmit = (text) => { sent.push(text); };
       },
@@ -51,6 +53,7 @@ async function editorHarness(t: test.TestContext, powerline: Record<string, unkn
   return {
     sent,
     text: () => editor.getText(),
+    editor: editor as unknown as import("@earendil-works/pi-tui").Editor,
     embedsWorkingStatus: () => Reflect.get(editor, "embedWorkingStatus"),
     render: (width: number) => editor.render(width),
     setWorkingStatus: (status: object | null) => Reflect.set(editor, "workingStatusIndicator", status),
@@ -143,4 +146,46 @@ test("rounded editor preserves Pi status above the powerline only when present",
 
   h.setWorkingStatus(null);
   assert.deepEqual(h.render(40), withoutStatus);
+});
+
+function clickEditor(editor: import("@earendil-works/pi-tui").Editor, x: number, y: number, height: number) {
+  return editor.handleMouse({ type: "click", button: "left", x, y, screenX: x, screenY: y, width: 40, height, shift: false, alt: false, ctrl: false });
+}
+
+test("the rounded editor's bottom gap leaves native mouse and completion rows aligned", async (t) => {
+  const h = await editorHarness(t, {});
+  h.setWorkingStatus({ renderInBorder: () => "Working", renderSpinnerInBorder: () => "W" });
+  h.editor.setPaddingX(1);
+  h.editor.setText("alpha\nbeta");
+  const textRows = h.render(40);
+  assert.equal(textRows.at(-1), "");
+  const betaRow = textRows.findIndex((line) => line.includes("beta"));
+  clickEditor(h.editor, textRows[betaRow]!.indexOf("beta") + 1, betaRow, textRows.length);
+  assert.deepEqual(h.editor.getCursor(), { line: 1, col: 1 });
+
+  h.editor.setText("");
+  h.editor.setAutocompleteProvider({
+    async getSuggestions() {
+      return { prefix: "/", items: [{ value: "help", label: "help" }, { value: "hint", label: "hint" }] };
+    },
+    applyCompletion(_lines, _line, _col, item) {
+      return { lines: [`/${item.value}`], cursorLine: 0, cursorCol: item.value.length + 1 };
+    },
+  });
+  h.type("/");
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  const rows = h.render(40);
+  const helpRow = rows.findIndex((line) => line.includes("help"));
+  assert.equal(rows[helpRow - 1], "");
+  clickEditor(h.editor, 4, helpRow, rows.length);
+  assert.equal(h.text(), "/help");
+});
+
+test("clicking a scrolled fast-rendered draft uses the displayed row and column", async (t) => {
+  const h = await editorHarness(t, {});
+  h.editor.setText(Array.from({ length: 81 }, (_, index) => `draft ${index}`).join("\n"));
+  const rows = h.render(40);
+  assert.match(rows[1]!, /draft 74/);
+  clickEditor(h.editor, 8, 1, rows.length);
+  assert.deepEqual(h.editor.getCursor(), { line: 74, col: 2 });
 });

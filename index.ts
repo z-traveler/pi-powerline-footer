@@ -944,71 +944,40 @@ function readFastEditorState(editor: unknown): FastEditorState | null {
   return { lines, cursorLine, cursorCol };
 }
 
-function fastChunkCount(line: string, width: number): number {
-  return Math.max(1, Math.ceil(Math.max(1, line.length) / width));
-}
-
-function fastChunk(line: string, width: number, chunkIndex: number): { text: string; startCol: number } {
-  const startCol = chunkIndex * width;
-  return { text: line.slice(startCol, startCol + width), startCol };
-}
-
-function isFastRenderableText(text: string): boolean {
-  return /^[\x20-\x7E]*$/.test(text);
-}
-
-function pushTrailingChunks(target: FastEditorVisualLine[], line: string, width: number, maxCount: number): void {
-  const count = fastChunkCount(line, width);
-  const start = Math.max(0, count - maxCount);
-  for (let index = start; index < count; index++) {
-    target.push({ text: fastChunk(line, width, index).text });
+function fastChunkEnd(line: string, start: number, width: number): number {
+  const end = Math.min(line.length, start + width);
+  if (end === line.length) return end;
+  // Pi wraps after a run of spaces. Keep them in the preceding chunk so
+  // native cursor navigation and mouse hit-testing see the same offsets.
+  for (let boundary = end; boundary > start; boundary--) {
+    if (line[boundary - 1] === " " && line[boundary] !== " ") return boundary;
   }
+  return end;
 }
 
-function collectFastEditorVisualLines(state: FastEditorState, layoutWidth: number, maxVisibleLines: number): {
+function collectFastEditorVisualLines(state: FastEditorState, layoutWidth: number): {
   lines: FastEditorVisualLine[];
-  hasBefore: boolean;
-  hasAfter: boolean;
-} {
-  const cursorText = state.lines[state.cursorLine] ?? "";
-  const cursorChunkIndex = Math.floor(state.cursorCol / layoutWidth);
-  const cursorChunkCount = Math.max(fastChunkCount(cursorText, layoutWidth), cursorChunkIndex + 1);
-  const firstCursorChunk = Math.max(0, cursorChunkIndex - maxVisibleLines + 1);
-
-  const visualLines: FastEditorVisualLine[] = [];
-  for (let lineIndex = state.cursorLine - 1; lineIndex >= 0 && visualLines.length < maxVisibleLines - 1; lineIndex--) {
-    const chunks: FastEditorVisualLine[] = [];
-    pushTrailingChunks(chunks, state.lines[lineIndex] ?? "", layoutWidth, maxVisibleLines - 1 - visualLines.length);
-    visualLines.unshift(...chunks);
-  }
-
-  for (let chunkIndex = firstCursorChunk; chunkIndex < cursorChunkIndex && visualLines.length < maxVisibleLines - 1; chunkIndex++) {
-    visualLines.push({ text: fastChunk(cursorText, layoutWidth, chunkIndex).text });
-  }
-
-  const cursorChunk = fastChunk(cursorText, layoutWidth, cursorChunkIndex);
-  visualLines.push({
-    text: cursorChunk.text,
-    cursorCol: state.cursorCol - cursorChunk.startCol,
-  });
-
-  for (let chunkIndex = cursorChunkIndex + 1; chunkIndex < cursorChunkCount && visualLines.length < maxVisibleLines; chunkIndex++) {
-    visualLines.push({ text: fastChunk(cursorText, layoutWidth, chunkIndex).text });
-  }
-
-  for (let lineIndex = state.cursorLine + 1; lineIndex < state.lines.length && visualLines.length < maxVisibleLines; lineIndex++) {
-    const line = state.lines[lineIndex] ?? "";
-    const count = fastChunkCount(line, layoutWidth);
-    for (let chunkIndex = 0; chunkIndex < count && visualLines.length < maxVisibleLines; chunkIndex++) {
-      visualLines.push({ text: fastChunk(line, layoutWidth, chunkIndex).text });
+  cursorRow: number;
+} | null {
+  const lines: FastEditorVisualLine[] = [];
+  let cursorRow = 0;
+  for (const [lineIndex, line] of state.lines.entries()) {
+    // Delegate Unicode and control characters to Pi's grapheme-aware layout.
+    if (!/^[\x20-\x7E]*$/.test(line)) return null;
+    for (let start = 0; ;) {
+      const end = fastChunkEnd(line, start, layoutWidth);
+      const visual: FastEditorVisualLine = { text: line.slice(start, end) };
+      if (lineIndex === state.cursorLine && state.cursorCol >= start
+        && (state.cursorCol < end || end === line.length)) {
+        visual.cursorCol = state.cursorCol - start;
+        cursorRow = lines.length;
+      }
+      lines.push(visual);
+      if (end === line.length) break;
+      start = end;
     }
   }
-
-  return {
-    lines: visualLines.slice(-maxVisibleLines),
-    hasBefore: state.cursorLine > 0 || firstCursorChunk > 0,
-    hasAfter: state.cursorLine < state.lines.length - 1 || cursorChunkIndex < cursorChunkCount - 1,
-  };
+  return { lines, cursorRow };
 }
 
 function renderFastCursorLine(line: string, cursorCol: number, focused: boolean): string {
@@ -1060,10 +1029,20 @@ export function renderFastPowerlineEditor(
   const maxVisibleLines = Math.max(5, Math.floor((typeof terminalRows === "number" ? terminalRows : 24) * 0.3));
   const innerWidth = Math.max(1, width - 3);
   const layoutWidth = Math.max(1, innerWidth - 1);
-  const viewport = collectFastEditorVisualLines(state, layoutWidth, maxVisibleLines);
-  if (viewport.lines.some((line) => !isFastRenderableText(line.text))) return null;
+  const pastes = Reflect.get(editor as object, "pastes");
+  if (pastes instanceof Map && pastes.size > 0) return null;
+  const layout = collectFastEditorVisualLines(state, layoutWidth);
+  if (!layout) return null;
 
+  // Match Pi's viewport so a click addresses the visual row we actually drew.
+  const oldOffset = Reflect.get(editor as object, "scrollOffset") ?? 0;
+  const offset = Math.max(0, Math.min(layout.cursorRow, layout.lines.length - maxVisibleLines,
+    Math.max(oldOffset, layout.cursorRow - maxVisibleLines + 1)));
+  const visible = layout.lines.slice(offset, offset + maxVisibleLines);
   Reflect.set(editor as object, "lastWidth", layoutWidth);
+  Reflect.set(editor as object, "scrollOffset", offset);
+  Reflect.set(editor as object, "renderedVisibleLineCount", visible.length);
+  Reflect.set(editor as object, "renderedAutocompleteHeight", 0);
 
   const border = (marker: "↑" | "↓" | "─") => {
     const text = marker === "─" ? "─".repeat(width - 2) : `${marker}${"─".repeat(Math.max(0, width - 3))}`;
@@ -1074,15 +1053,15 @@ export function renderFastPowerlineEditor(
   const promptPrefix = ` ${prompt} `;
   const contPrefix = "   ";
 
-  const lines = [border(viewport.hasBefore ? "↑" : "─")];
-  for (let index = 0; index < viewport.lines.length; index++) {
-    const visual = viewport.lines[index]!;
+  const lines = [border(offset > 0 ? "↑" : "─")];
+  for (let index = 0; index < visible.length; index++) {
+    const visual = visible[index]!;
     const content = visual.cursorCol === undefined
       ? visual.text
       : renderFastCursorLine(visual.text, visual.cursorCol, Reflect.get(editor as object, "focused") === true);
     lines.push(`${index === 0 ? promptPrefix : contPrefix}${padToWidth(content, innerWidth)}`);
   }
-  lines.push(border(viewport.hasAfter ? "↓" : "─"));
+  lines.push(border(offset + visible.length < layout.lines.length ? "↓" : "─"));
   return lines;
 }
 
@@ -1128,20 +1107,22 @@ export function renderRoundedPowerlineEditorLines(
   statusContent: string,
   width: number,
   border: (text: string) => string,
+  bottomBorderIndex?: number,
 ): string[] {
   if (lines.length === 0) return lines;
 
   const stripAnsi = (line: string) => line.replace(/\x1b\[[0-9;]*m/g, "");
   const topMarker = /^\s*↑/.test(stripAnsi(lines[0] ?? "")) ? "↑" : "─";
-  let bottomBorderIndex = lines.length - 1;
-  for (let i = lines.length - 1; i >= 1; i--) {
-    const stripped = stripAnsi(lines[i] ?? "");
-    if (/^\s*[↓]?─{3,}/.test(stripped)) {
-      bottomBorderIndex = i;
-      break;
+  if (bottomBorderIndex === undefined) {
+    bottomBorderIndex = lines.length - 1;
+    for (let i = bottomBorderIndex; i >= 1; i--) {
+      if (/^\s*↓?─{3,}/.test(stripAnsi(lines[i] ?? ""))) {
+        bottomBorderIndex = i;
+        break;
+      }
     }
   }
-  const bottomMarker = /^\s*↓/.test(stripAnsi(lines[bottomBorderIndex] ?? "")) ? "↓" : "─";
+  const bottomMarker = stripAnsi(lines[bottomBorderIndex] ?? "").includes("↓") ? "↓" : "─";
 
   const contentWidth = Math.max(1, width - 6);
   const statusWidth = visibleWidth(statusContent);
@@ -1161,6 +1142,9 @@ export function renderRoundedPowerlineEditorLines(
     result.push(`${border(`╰${bottomMarker}`)} ${" ".repeat(contentWidth)} ${border("─╯")}`);
   }
 
+  // The visual frame ends on the last content row. Reuse Pi's bottom-border
+  // row as the outside margin so the following completion rows don't move.
+  result.push("");
   for (let i = bottomBorderIndex + 1; i < lines.length; i++) {
     result.push(lines[i] || "");
   }
@@ -3594,6 +3578,7 @@ export default function powerlineFooter(pi: ExtensionAPI) {
       const originalRender = editor.render.bind(editor);
       editor.render = (width: number): string[] => {
         const renderPowerlineEditor = (): string[] => {
+          editor.roundedFrame = undefined;
           if (!editorPerf.options.editorChrome) {
             return editorPerf.options.enabled
               ? editorPerf.measure("editor.render.base", () => originalRender(width))
@@ -3601,12 +3586,20 @@ export default function powerlineFooter(pi: ExtensionAPI) {
           }
 
           const contentWidth = Math.max(1, width - 6);
-          const renderRounded = (lines: string[]): string[] => {
+          const renderRounded = (lines: string[], fast = false): string[] => {
             const statusContent = renderPowerlinePrimaryLines(width - 4, ctx.ui.theme)[0] ?? "";
             const border = (text: string) => ctx.ui.theme.fg("borderAccent", text);
-            const rounded = renderRoundedPowerlineEditorLines(lines, statusContent, width, border);
+            const visibleLines = Reflect.get(editor, "renderedVisibleLineCount");
+            const bottomBorder = typeof visibleLines === "number" ? visibleLines + 1 : undefined;
+            const rounded = renderRoundedPowerlineEditorLines(lines, statusContent, width, border, bottomBorder);
             const embeddedTopBorder = editor.renderEmbeddedTopBorder(width - 2);
-            return embeddedTopBorder && rounded.length ? [" " + embeddedTopBorder, ...rounded] : rounded;
+            const leadingRows = embeddedTopBorder && rounded.length ? 1 : 0;
+            if (typeof visibleLines === "number") {
+              // The fast renderer uses a 3-cell prompt instead of Pi's left padding.
+              const nativePadding = Math.min(editor.getPaddingX(), Math.floor((contentWidth - 1) / 2));
+              editor.roundedFrame = { width: contentWidth, leadingRows, visibleLines, inputInset: fast ? 6 - nativePadding : 3 };
+            }
+            return leadingRows ? [" " + embeddedTopBorder, ...rounded] : rounded;
           };
 
           if (editorPerf.options.fastRender) {
@@ -3621,7 +3614,7 @@ export default function powerlineFooter(pi: ExtensionAPI) {
                 });
             if (fastLines) {
               if (editorPerf.options.enabled) editorPerf.count("editor.render.fast-hit");
-              return renderRounded(fastLines);
+              return renderRounded(fastLines, true);
             }
           }
 

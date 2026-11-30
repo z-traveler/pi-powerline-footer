@@ -30,6 +30,7 @@ test("rounded editor preserves trailing auxiliary lines after the upstream borde
   assert.deepEqual(rendered, [
     "╭──────────────────╮",
     "╰─ draft          ─╯",
+    "",
     "completion",
   ]);
 });
@@ -53,6 +54,18 @@ test("large drafts keep fast rendering and rounded overflow markers", () => {
   assert.ok(fastLines);
   const rendered = renderRoundedPowerlineEditorLines(fastLines, " PI ", 40, identityBorder);
   assert.equal(rendered[0]?.startsWith("╭↑ PI "), true);
-  assert.equal(rendered.at(-1)?.startsWith("╰─"), true);
-  assert.equal(rendered.every((line) => visibleWidth(line) === 40), true);
+  assert.equal(rendered.at(-2)?.startsWith("╰─"), true);
+  assert.equal(rendered.at(-1), "");
+  assert.equal(rendered.slice(0, -1).every((line) => visibleWidth(line) === 40), true);
+});
+
+test("the fast renderer wraps long draft words before splitting them", () => {
+  const rendered = renderFastPowerlineEditor({
+    state: { lines: ["alpha betaLong gamma ".repeat(80)], cursorLine: 0, cursorCol: 0 },
+    tui: { terminal: { rows: 24 } },
+  }, 14, { bashModeActive: false, completionsEnabled: false });
+  assert.ok(rendered);
+  assert.deepEqual(rendered.slice(1, 4).map((line) => line.replace(/\x1b\[[0-9;]*m/g, "").replace(/^ *>? */, "").trimEnd()), [
+    "alpha", "betaLong", "gamma",
+  ]);
 });
