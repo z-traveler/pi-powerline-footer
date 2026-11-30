@@ -3,11 +3,20 @@ import assert from "node:assert/strict";
 import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import * as piAi from "@earendil-works/pi-ai";
 
 import { getVibeFileCount, initVibeManager, onVibeAgentEnd, onVibeAgentStart, onVibeBeforeAgentStart, parseVibeGenerateArgs, setVibeMode, setVibeModel, setVibeTheme, setVibeWorkingMessageColor, setVibeWorkingMessageTheme } from "../working-vibes.ts";
 import { rainbow } from "../theme.ts";
 
 const FAUX_PROVIDER_PATH = new URL("../node_modules/@earendil-works/pi-ai/dist/providers/faux.js", import.meta.url).href;
+
+function assertVibeSystemPrompt(context: { systemPrompt?: string; messages: readonly { role: string; content: unknown }[] }) {
+  const leading = context.messages[0];
+  const prompt = "normalizeContext" in piAi
+    ? (leading?.role === "system" ? leading.content : undefined)
+    : context.systemPrompt;
+  assert.match(typeof prompt === "string" ? prompt : "", /loading messages/i);
+}
 
 async function importFauxProviderTools() {
   try {
@@ -178,7 +187,7 @@ test("generateVibesBatch includes a system prompt so faux providers can return t
 
     registration.setResponses([
       (context) => {
-        assert.match(context.systemPrompt ?? "", /loading messages/i);
+        assertVibeSystemPrompt(context);
         return fauxAssistantMessage("Engaging warp drive...\nRunning diagnostics...");
       },
     ]);
@@ -454,7 +463,7 @@ test("on-demand vibe generation includes a system prompt for providers that requ
 
     registration.setResponses([
       (context) => {
-        assert.match(context.systemPrompt ?? "", /loading messages/i);
+        assertVibeSystemPrompt(context);
         return fauxAssistantMessage("Engaging warp drive...");
       },
     ]);

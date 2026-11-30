@@ -2,6 +2,7 @@
 // AI-generated contextual working messages that match a user's preferred theme/vibe.
 // Uses module-level state (matching powerline-footer pattern).
 
+import * as piAi from "@earendil-works/pi-ai";
 import type { AssistantMessage, Context, Model, ProviderStreamOptions } from "@earendil-works/pi-ai";
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { existsSync, readFileSync, writeFileSync, mkdirSync } from "node:fs";
@@ -54,7 +55,12 @@ async function completeVibe(
   const baseUrl = (await ctx.modelRegistry.getProviderAuth(providerId))?.auth.baseUrl;
   const requestModel = baseUrl ? { ...model, baseUrl } : model;
   const sessionId = ctx.sessionManager.getSessionId();
-  return provider.stream(requestModel, context, { ...options, sessionId }).result();
+  // Pi 1.7 folds the system prompt into a transcript before provider dispatch.
+  // Older providers still accept the raw Context and do not export the normalizer.
+  const transcript = "normalizeContext" in piAi && typeof piAi.normalizeContext === "function"
+    ? piAi.normalizeContext(context)
+    : context as Parameters<typeof provider.stream>[1];
+  return provider.stream(requestModel, transcript, { ...options, sessionId }).result();
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
