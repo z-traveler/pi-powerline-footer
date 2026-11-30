@@ -30,6 +30,12 @@
     { "pattern": "gpt", "color": "#f5f5f5" },
     { "pattern": "claude", "color": "#fac03d" }
   ],
+  "modelIcons": [
+    { "pattern": "^deepseek", "icon": "🐳" },
+    { "pattern": "^gpt", "icon": "⚛️" },
+    { "pattern": "^claude", "icon": "✳" },
+    { "pattern": "^gemini", "icon": "✦" }
+  ],
   "icons": {
     "auto": "↯",
     "warning": ""

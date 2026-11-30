@@ -18,6 +18,7 @@ export interface PowerlineThemeConfig {
   colors?: unknown;
   icons?: unknown;
   modelColors?: unknown;
+  modelIcons?: unknown;
 }
 
 // Default color scheme (uses pi theme colors)

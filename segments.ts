@@ -7,6 +7,7 @@ import { fg, applyColor, resolveModelColor } from "./theme.ts";
 import { getIcons, SEP_DOT } from "./icons.ts";
 import { formatUsdCost } from "./currency-rates.ts";
 import { formatQuotaReset } from "./weekly-quota.ts";
+import { resolveModelIcon } from "./model-icon.ts";
 import { getGitRemoteHost } from "./git-status.ts";
 import type { IconSet } from "./icons.ts";
 import type { GitHost } from "./git-status.ts";
@@ -107,7 +108,8 @@ const modelSegment: StatusLineSegment = {
       modelName = modelName.slice(7);
     }
 
-    let content = applyColor(ctx.theme, resolveModelColor(ctx.model, ctx.colors), withIcon(icons.model, modelName));
+    const icon = resolveModelIcon(ctx.model?.id, icons.model, ctx.options.modelIcons);
+    let content = applyColor(ctx.theme, resolveModelColor(ctx.model, ctx.colors), withIcon(icon, modelName));
     content += renderFastModeStatus(ctx);
 
     if (opts.showThinkingLevel !== false && ctx.model?.reasoning) {

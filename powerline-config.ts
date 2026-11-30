@@ -1,5 +1,6 @@
 import { visibleWidth } from "@earendil-works/pi-tui";
 import { normalizeCostCurrency } from "./currency-rates.ts";
+import { normalizeModelIcons } from "./model-icon.ts";
 import { BUILTIN_STATUS_LINE_SEGMENT_IDS } from "./types.ts";
 import type { ColorValue, CustomItemPosition, CustomStatusItem, PowerlinePlacement, PresetDef, StatusLineLayout, StatusLinePreset, StatusLineSegmentId, StatusLineSegmentOptions, StatusLineSeparatorStyle } from "./types.ts";
 
@@ -260,6 +261,7 @@ function normalizeQueueOptions(raw: unknown): PowerlineConfig["queue"] {
 
 function normalizeSegmentOptions(raw: Record<string, unknown>): StatusLineSegmentOptions {
   const options: StatusLineSegmentOptions = {};
+  if (Array.isArray(raw.modelIcons)) options.modelIcons = normalizeModelIcons(raw.modelIcons);
 
   if (isRecord(raw.model)) {
     options.model = {

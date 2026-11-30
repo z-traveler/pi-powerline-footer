@@ -3,6 +3,8 @@ import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { visibleWidth, stripTerminalSequences } from "@earendil-works/pi-tui";
+import { parsePowerlineConfig } from "../powerline-config.ts";
 import { renderSegment } from "../segments.ts";
 import type { SegmentContext } from "../types.ts";
 
@@ -127,4 +129,34 @@ test("missing rules retain theme.json model color and suffix colors remain indep
   }), "<success>GPT-6.1 Sol</success><warning>:low</warning>");
   useThemeJson({ modelColors: "invalid" });
   assert.equal(renderModel(undefined), `${hexAnsi(DEFAULT_MODEL_COLOR)}no-model\x1b[0m`);
+});
+
+test("per-model icons match raw IDs in rule order and keep each glyph's natural cell width", () => {
+  useThemeJson({ icons: { model: "◆" }, modelIcons: [
+    { pattern: "[", icon: "x" },
+    { pattern: "^deepseek", icon: "123456789" },
+    { pattern: "^deepseek", icon: "x\n" },
+    { pattern: "^deepseek", icon: "🐳" },
+    { pattern: "^GPT", icon: "⚛️" },
+    { pattern: "^gpt", icon: "x" },
+    { pattern: "^claude", icon: "✳" },
+    { pattern: "^gemini", icon: "✦" },
+  ] });
+  const formatted = (model: SegmentContext["model"]) => stripTerminalSequences(renderModel(model));
+  assert.equal(formatted(DEEPSEEK), "🐳 DeepSeek Flash");
+  assert.equal(formatted(GPT), "⚛️ GPT-6.1 Sol");
+  assert.equal(formatted(CLAUDE), "✳️ Sonnet 5.5");
+  assert.equal(formatted({ id: "gemini-3", name: "Gemini" }), "✦ Gemini");
+  assert.equal(formatted(KIMI), "◆ Kimi K3.1 Pro Highspeed");
+  assert.equal(visibleWidth(formatted(CLAUDE)) - visibleWidth("Sonnet 5.5"), 3);
+  assert.equal(visibleWidth(formatted({ id: "gemini-3", name: "Gemini" })) - visibleWidth("Gemini"), 2);
+});
+
+test("powerline.modelIcons overrides theme rules but still falls back to the global icon", () => {
+  useThemeJson({ icons: { model: "◆" }, modelIcons: [{ pattern: "^gpt", icon: "⚛️" }] });
+  const settings = { modelIcons: [{ pattern: "^gpt", icon: "#" }], model: { display: "qualified" } };
+  const { segmentOptions: options } = parsePowerlineConfig(settings, ["default"]);
+  assert.equal(stripTerminalSequences(renderModel(GPT, { options })), "# cliproxy/gpt-6.1-sol");
+  const empty = parsePowerlineConfig({ modelIcons: [] }, ["default"]).segmentOptions;
+  assert.equal(stripTerminalSequences(renderModel(GPT, { options: empty })), "◆ GPT-6.1 Sol");
 });
