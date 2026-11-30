@@ -108,15 +108,25 @@ test("thinking segment honors per-level colors for high through max", () => {
   assert.equal(max.content, `${hexAnsi("#333333")}thinking:max\x1b[0m`);
 });
 
-test("model appends a light green Session Fast lightning icon after the inline thinking level", () => {
+test("Session Fast inserts a text lightning before effort, bright when active and dim otherwise", () => {
   const context = createSegmentContext("low", { model: "#555555", thinkingLow: "#333333" });
   context.model = { id: "gpt-5.6-sol", name: "GPT-5.6 Sol", provider: "openai-codex", reasoning: true };
-  context.extensionStatuses = new Map([[FAST_MODE_STATUS_KEY, "fast"]]);
-  context.options = { model: { showThinkingLevel: true } };
+  context.theme = { fg: (color, text) => `${color === "dim" ? "\x1b[2m" : "\x1b[32m"}${text}\x1b[0m` };
+  const effort = `${hexAnsi("#333333")}:low\x1b[0m`;
 
-  assert.match(stripAnsi(renderSegment("model", context).content), /GPT-5\.6 Sol:low:⚡︎$/);
-  assert.ok(renderSegment("model", context).content.endsWith(`${hexAnsi("#89d281")}:⚡︎\x1b[0m`));
+  for (const status of ["fast", "active", "fast-inactive", "enabled-inactive"]) {
+    context.extensionStatuses.set(FAST_MODE_STATUS_KEY, `\x1b[32m${status}\x1b[0m`);
+    const result = renderSegment("model", context).content;
+    const tone = status.endsWith("-inactive") ? "\x1b[2m" : hexAnsi("#89d281");
+    assert.match(stripAnsi(result), /GPT-5\.6 Sol ⚡︎:low$/);
+    assert.ok(result.endsWith(`${tone} ⚡︎\x1b[0m${effort}`));
+  }
 
+  context.options = { model: { showThinkingLevel: false } };
+  assert.match(stripAnsi(renderSegment("model", context).content), /GPT-5\.6 Sol ⚡︎$/);
+  context.options = {};
+  context.extensionStatuses.set(FAST_MODE_STATUS_KEY, "off");
+  assert.match(stripAnsi(renderSegment("model", context).content), /GPT-5\.6 Sol:low$/);
   context.extensionStatuses.clear();
   assert.match(stripAnsi(renderSegment("model", context).content), /GPT-5\.6 Sol:low$/);
 });

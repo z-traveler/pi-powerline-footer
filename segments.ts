@@ -1,6 +1,6 @@
 import { hostname as osHostname } from "node:os";
 import { basename } from "node:path";
-import { visibleWidth } from "@earendil-works/pi-tui";
+import { stripTerminalSequences, visibleWidth } from "@earendil-works/pi-tui";
 import type { BuiltinStatusLineSegmentId, RenderedSegment, RequestCacheUsage, SegmentContext, SemanticColor, StatusLineSegment, StatusLineSegmentId } from "./types.ts";
 import { normalizeCompactExtensionStatus, normalizeExtensionStatusValue } from "./powerline-config.ts";
 import { fg, applyColor, resolveModelColor } from "./theme.ts";
@@ -35,9 +35,18 @@ function colorThinkingLevel(ctx: SegmentContext, level: string, text: string): s
 
 export const FAST_MODE_STATUS_KEY = "pi-subagents:session-fast-mode";
 
-function hasFastModeStatus(ctx: SegmentContext): boolean {
+function renderFastModeStatus(ctx: SegmentContext): string {
   const status = ctx.extensionStatuses.get(FAST_MODE_STATUS_KEY);
-  return status !== undefined && normalizeCompactExtensionStatus(status) === "fast";
+  switch (status && normalizeCompactExtensionStatus(stripTerminalSequences(status))) {
+    case "fast":
+    case "active":
+      return applyColor(ctx.theme, "#89d281", " ⚡︎");
+    case "fast-inactive":
+    case "enabled-inactive":
+      return ctx.theme.fg("dim", " ⚡︎");
+    default:
+      return "";
+  }
 }
 
 export function findMainAgentName(entries: readonly unknown[]): string | undefined {
@@ -99,16 +108,13 @@ const modelSegment: StatusLineSegment = {
     }
 
     let content = applyColor(ctx.theme, resolveModelColor(ctx.model, ctx.colors), withIcon(icons.model, modelName));
+    content += renderFastModeStatus(ctx);
 
     if (opts.showThinkingLevel !== false && ctx.model?.reasoning) {
       const level = ctx.thinkingLevel || "off";
       if (level !== "off") {
         content += colorThinkingLevel(ctx, level, `:${level}`);
       }
-    }
-
-    if (hasFastModeStatus(ctx)) {
-      content += applyColor(ctx.theme, "#89d281", ":⚡︎");
     }
 
     const quotas = ctx.model?.provider === "openai-codex"
