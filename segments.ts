@@ -119,18 +119,23 @@ const modelSegment: StatusLineSegment = {
       }
     }
 
-    const quotas = ctx.model?.provider === "openai-codex"
-      ? [["week", ctx.weeklyQuota] as const]
+    const quota = ctx.model?.provider === "openai-codex"
+      ? ctx.codexQuota
       : ctx.model?.provider === "claude-code" || (ctx.model?.provider === "anthropic" && ctx.usingSubscription)
-        ? [["5h", ctx.claudeQuota?.fiveHour] as const, ["week", ctx.claudeQuota?.weekly] as const]
-        : [];
-    for (const [label, quota] of quotas) {
-      if (!quota) continue;
-      const remaining = Math.round(quota.remainingPercent);
-      const quotaColor = remaining < 10 ? "error" : remaining < 25 ? "warning" : "success";
-      content += ctx.theme.fg(quotaColor, ` ${label}:${remaining}%`);
-      const reset = formatQuotaReset(quota.resetsAt);
-      if (reset) content += ctx.theme.fg("dim", ` (${reset})`);
+        ? ctx.claudeQuota
+        : null;
+    if (quota) {
+      let first = true;
+      for (const [label, window] of [["5h", quota.fiveHour], ["week", quota.weekly]] as const) {
+        if (!window) continue;
+        const remaining = Math.round(window.remainingPercent);
+        const quotaColor = remaining < 10 ? "error" : remaining < 25 ? "warning" : "success";
+        if (!first) content += ctx.theme.fg("dim", SEP_DOT);
+        content += ctx.theme.fg(quotaColor, `${first ? " " : ""}${label}:${remaining}%`);
+        const reset = formatQuotaReset(window.resetsAt);
+        if (reset) content += ctx.theme.fg("dim", ` (${reset})`);
+        first = false;
+      }
     }
 
     return { content, visible: true };

@@ -1,7 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { fetchClaudeQuota, fetchCodexWeeklyQuota, findClaudeQuota, findWeeklyQuota, formatQuotaReset } from "../weekly-quota.ts";
-import { renderSegment } from "../segments.ts";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import powerlineFooter from "../index.ts";
+import { stripTerminalSequences } from "@earendil-works/pi-tui";
+import { fetchClaudeQuota, fetchCodexQuota, findClaudeQuota, findCodexQuota, formatQuotaReset } from "../weekly-quota.ts";
+import { FAST_MODE_STATUS_KEY, renderSegment } from "../segments.ts";
 import type { SegmentContext } from "../types.ts";
 
 const WEEK_SECONDS = 7 * 24 * 60 * 60;
@@ -45,26 +50,22 @@ function createSegmentContext(overrides: Partial<SegmentContext> = {}): SegmentC
   };
 }
 
-test("weekly quota is identified by its duration even when it is the primary window", () => {
-  const quota = findWeeklyQuota({
-    rate_limit: {
-      primary_window: { used_percent: 17, limit_window_seconds: WEEK_SECONDS, reset_at: 1_800_000_000 },
-      secondary_window: null,
-    },
+test("Codex reads each duration from either slot, preserving the weekly tolerance", () => {
+  const short = { used_percent: 20, limit_window_seconds: 18_000 + 60, reset_at: 1_700_000_000 };
+  const long = { used_percent: 76, limit_window_seconds: WEEK_SECONDS - 6 * 3600, reset_at: 1_800_000_000 };
+  for (const [primary_window, secondary_window] of [[short, long], [long, short]]) {
+    assert.deepEqual(findCodexQuota({ rate_limit: { primary_window, secondary_window } }), {
+      fiveHour: { remainingPercent: 80, resetsAt: 1_700_000_000 },
+      weekly: { remainingPercent: 24, resetsAt: 1_800_000_000 },
+    });
+  }
+  assert.deepEqual(findCodexQuota({ rate_limit: { primary_window: short } }), {
+    fiveHour: { remainingPercent: 80, resetsAt: 1_700_000_000 }, weekly: null,
   });
-
-  assert.deepEqual(quota, { remainingPercent: 83, resetsAt: 1_800_000_000 });
-});
-
-test("weekly quota skips a five-hour primary window and accepts a near-seven-day secondary window", () => {
-  const quota = findWeeklyQuota({
-    rate_limit: {
-      primary_window: { used_percent: 40, limit_window_seconds: 18_000, reset_at: 1_700_000_000 },
-      secondary_window: { used_percent: 76, limit_window_seconds: WEEK_SECONDS - 60, reset_at: 1_800_000_000 },
-    },
-  });
-
-  assert.deepEqual(quota, { remainingPercent: 24, resetsAt: 1_800_000_000 });
+  assert.equal(findCodexQuota({ rate_limit: {
+    primary_window: { ...short, used_percent: "20" },
+    secondary_window: { ...long, limit_window_seconds: WEEK_SECONDS - 6 * 3600 - 1 },
+  } }), null);
 });
 
 test("Codex quota fetch is limited to openai-codex and scopes the request to the token account", async () => {
@@ -87,18 +88,18 @@ test("Codex quota fetch is limited to openai-codex and scopes the request to the
     }), { status: 200, headers: { "content-type": "application/json" } });
   };
 
-  const quota = await fetchCodexWeeklyQuota(
+  const quota = await fetchCodexQuota(
     { id: "gpt-5.6-sol", provider: "openai-codex" },
     registry,
     fetchImpl,
   );
-  const nonCodex = await fetchCodexWeeklyQuota(
+  const nonCodex = await fetchCodexQuota(
     { id: "gpt-5.6", provider: "openai" },
     registry,
     fetchImpl,
   );
 
-  assert.deepEqual(quota, { remainingPercent: 89, resetsAt: 1_800_000_000 });
+  assert.deepEqual(quota, { fiveHour: null, weekly: { remainingPercent: 89, resetsAt: 1_800_000_000 } });
   assert.equal(nonCodex, null);
   assert.equal(authCalls, 1);
   assert.equal(requestedUrl, "https://chatgpt.com/backend-api/wham/usage");
@@ -219,12 +220,26 @@ test("model includes weekly quota with threshold colors and a dim reset countdow
   const now = Date.now();
   const resetsAt = Math.floor(now / 1000) + 6 * 24 * 60 * 60;
   const render = (remainingPercent: number) => renderSegment("model", createSegmentContext({
-    weeklyQuota: { remainingPercent, resetsAt },
+    codexQuota: { fiveHour: null, weekly: { remainingPercent, resetsAt } },
   })).content;
 
   assert.ok(render(80).endsWith("<success> week:80%</success><dim> (6d)</dim>"));
   assert.ok(render(24).endsWith("<warning> week:24%</warning><dim> (6d)</dim>"));
   assert.ok(render(9).endsWith("<error> week:9%</error><dim> (6d)</dim>"));
+});
+
+test("the model HUD separates Codex capacity windows with a centered dot after effort", () => {
+  const now = Math.floor(Date.now() / 1000);
+  const content = renderSegment("model", createSegmentContext({
+    thinkingLevel: "low",
+    extensionStatuses: new Map([[FAST_MODE_STATUS_KEY, "active"]]),
+    theme: { fg: (_color, text) => text },
+    codexQuota: {
+      fiveHour: { remainingPercent: 80, resetsAt: now + 2 * 60 * 60 },
+      weekly: { remainingPercent: 24, resetsAt: now + 6 * 24 * 60 * 60 },
+    },
+  })).content;
+  assert.match(stripTerminalSequences(content), /GPT-5\.6 Sol ⚡︎:low 5h:80% \(2h\) · week:24% \(6d\)$/);
 });
 
 test("Claude subscription models show both remaining windows in the Codex quota style", () => {
@@ -237,7 +252,7 @@ test("Claude subscription models show both remaining windows in the Codex quota 
         weekly: { remainingPercent: 24, resetsAt: now + 6 * 24 * 60 * 60 },
       },
     }));
-    assert.ok(result.content.endsWith("<success> 5h:80%</success><dim> (2h)</dim><warning> week:24%</warning><dim> (6d)</dim>"));
+    assert.ok(result.content.endsWith("<success> 5h:80%</success><dim> (2h)</dim><dim> · </dim><warning>week:24%</warning><dim> (6d)</dim>"));
   }
 });
 
@@ -254,10 +269,68 @@ test("Claude quota thresholds match Codex, and other main models never show stal
   }
 });
 
+test("idle quota reset countdown repaints every minute without refetching and stops on shutdown", async (t) => {
+  const root = mkdtempSync(join(tmpdir(), "powerline-quota-countdown-"));
+  const previousAgentDir = process.env.PI_CODING_AGENT_DIR;
+  process.env.PI_CODING_AGENT_DIR = root;
+  t.after(() => {
+    if (previousAgentDir === undefined) delete process.env.PI_CODING_AGENT_DIR;
+    else process.env.PI_CODING_AGENT_DIR = previousAgentDir;
+    rmSync(root, { recursive: true, force: true });
+  });
+  writeFileSync(join(root, "settings.json"), JSON.stringify({
+    powerline: { welcome: false, placement: "below", layout: { left: ["model"], right: [], secondary: [] } },
+  }));
+  t.mock.timers.enable({ apis: ["Date", "setTimeout", "setInterval"], now: 1_800_000_000_000 });
+  const resetsAt = Date.now() / 1000 + 180;
+  const fetchMock = t.mock.method(globalThis, "fetch", async () => Response.json({ rate_limit: {
+    primary_window: { used_percent: 20, limit_window_seconds: 18_000, reset_at: resetsAt },
+  } }));
+  const handlers = new Map<string, (event: object, ctx: unknown) => unknown>();
+  const theme = { fg: (_color: string, text: string) => text };
+  let widget: { render(width: number): string[] } | undefined;
+  const frames: string[] = [];
+  const tui = { requestRender: () => { if (widget) frames.push(widget.render(80).join("\n")); } };
+  const footerData = {
+    getExtensionStatuses: () => new Map(),
+    onBranchChange: () => () => {},
+  };
+  const ctx = {
+    cwd: root, mode: "tui", hasUI: true, model: { id: "gpt-5.6-sol", provider: "openai-codex" },
+    modelRegistry: { getApiKeyAndHeaders: async () => ({ ok: true, apiKey: fakeAccessToken() }) },
+    sessionManager: { getBranch: () => [], getSessionId: () => "countdown-test", getCwd: () => root },
+    ui: {
+      theme, getEditorText: () => "", setEditorComponent() {}, setStatus() {}, setHeader() {}, setWorkingMessage() {},
+      setFooter: (factory) => factory(tui, theme, footerData),
+      setWidget(key, factory) { if (key === "powerline-top") widget = factory?.(tui, theme); },
+    },
+  };
+  (powerlineFooter as unknown as (api: object) => void)({
+    on: (name, handler) => handlers.set(name, handler), registerCommand() {},
+  });
+  await handlers.get("session_start")?.({ reason: "new" }, ctx);
+  try {
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    assert.equal(fetchMock.mock.callCount(), 1);
+    t.mock.timers.tick(40);
+    assert.match(frames.at(-1)!, /5h:80% \(3m\)/);
+    t.mock.timers.tick(60_000);
+    t.mock.timers.tick(40);
+    assert.match(frames.at(-1)!, /5h:80% \(2m\)/);
+    assert.equal(fetchMock.mock.callCount(), 1);
+  } finally {
+    await handlers.get("session_shutdown")?.({ reason: "quit" }, ctx);
+  }
+  const lastFrameCount = frames.length;
+  t.mock.timers.tick(120_000);
+  assert.equal(frames.length, lastFrameCount);
+  assert.equal(fetchMock.mock.callCount(), 1);
+});
+
 test("model omits weekly quota for non-Codex main models and the legacy segment stays hidden", () => {
   const context = createSegmentContext({
     model: { id: "deepseek-chat", provider: "deepseek" },
-    weeklyQuota: { remainingPercent: 80, resetsAt: Math.floor(Date.now() / 1000) + WEEK_SECONDS },
+    codexQuota: { fiveHour: null, weekly: { remainingPercent: 80, resetsAt: Math.floor(Date.now() / 1000) + WEEK_SECONDS } },
   });
 
   assert.equal(renderSegment("model", context).content.includes("week:"), false);

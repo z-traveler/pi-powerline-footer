@@ -2,14 +2,14 @@ import { readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
-export interface WeeklyQuota {
+export interface QuotaWindow {
   remainingPercent: number;
   resetsAt: number | null;
 }
 
-export interface ClaudeQuota {
-  fiveHour: WeeklyQuota | null;
-  weekly: WeeklyQuota | null;
+export interface SubscriptionQuota {
+  fiveHour: QuotaWindow | null;
+  weekly: QuotaWindow | null;
 }
 
 type CodexModel = { id: string; provider?: string };
@@ -28,6 +28,8 @@ type ModelRegistryLike = {
 type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
 
 const CODEX_USAGE_URL = "https://chatgpt.com/backend-api/wham/usage";
+const FIVE_HOUR_SECONDS = 5 * 60 * 60;
+const FIVE_HOUR_TOLERANCE_SECONDS = 60;
 const WEEK_SECONDS = 7 * 24 * 60 * 60;
 const WEEK_TOLERANCE_SECONDS = 6 * 60 * 60;
 const OPENAI_AUTH_CLAIM = "https://api.openai.com/auth";
@@ -36,12 +38,12 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-function parseWindow(value: unknown): WeeklyQuota | null {
+function parseWindow(value: unknown, seconds: number, tolerance: number): QuotaWindow | null {
   if (!isRecord(value)) return null;
   const duration = value.limit_window_seconds;
   const used = value.used_percent;
   if (typeof duration !== "number" || !Number.isFinite(duration)
-    || Math.abs(duration - WEEK_SECONDS) > WEEK_TOLERANCE_SECONDS
+    || Math.abs(duration - seconds) > tolerance
     || typeof used !== "number" || !Number.isFinite(used)) {
     return null;
   }
@@ -53,16 +55,20 @@ function parseWindow(value: unknown): WeeklyQuota | null {
   };
 }
 
-export function findWeeklyQuota(payload: unknown): WeeklyQuota | null {
+export function findCodexQuota(payload: unknown): SubscriptionQuota | null {
   if (!isRecord(payload) || !isRecord(payload.rate_limit)) return null;
-  return parseWindow(payload.rate_limit.primary_window)
-    ?? parseWindow(payload.rate_limit.secondary_window);
+  const { primary_window, secondary_window } = payload.rate_limit;
+  const windowForDuration = (seconds: number, tolerance: number) =>
+    parseWindow(primary_window, seconds, tolerance) ?? parseWindow(secondary_window, seconds, tolerance);
+  const fiveHour = windowForDuration(FIVE_HOUR_SECONDS, FIVE_HOUR_TOLERANCE_SECONDS);
+  const weekly = windowForDuration(WEEK_SECONDS, WEEK_TOLERANCE_SECONDS);
+  return fiveHour || weekly ? { fiveHour, weekly } : null;
 }
 
-export function findClaudeQuota(payload: unknown): ClaudeQuota | null {
+export function findClaudeQuota(payload: unknown): SubscriptionQuota | null {
   if (!isRecord(payload)) return null;
 
-  const parse = (value: unknown): WeeklyQuota | null => {
+  const parse = (value: unknown): QuotaWindow | null => {
     if (!isRecord(value) || typeof value.utilization !== "number" || !Number.isFinite(value.utilization)) return null;
     const reset = typeof value.resets_at === "string" ? Date.parse(value.resets_at) / 1000 : NaN;
     return {
@@ -99,11 +105,11 @@ function extractAccountId(token: string): string | null {
   }
 }
 
-export async function fetchCodexWeeklyQuota(
+export async function fetchCodexQuota(
   model: CodexModel | undefined,
   modelRegistry: ModelRegistryLike | undefined,
   fetchImpl: FetchLike = globalThis.fetch,
-): Promise<WeeklyQuota | null> {
+): Promise<SubscriptionQuota | null> {
   if (model?.provider !== "openai-codex" || !modelRegistry) return null;
 
   try {
@@ -125,7 +131,7 @@ export async function fetchCodexWeeklyQuota(
       signal: AbortSignal.timeout(10_000),
     });
     if (!response.ok) return null;
-    return findWeeklyQuota(await response.json());
+    return findCodexQuota(await response.json());
   } catch {
     return null;
   }
@@ -141,7 +147,7 @@ export async function fetchClaudeQuota(
   modelRegistry: ModelRegistryLike | undefined,
   fetchImpl: FetchLike = globalThis.fetch,
   readCredentials: () => Promise<string> = readClaudeCredentials,
-): Promise<ClaudeQuota | null> {
+): Promise<SubscriptionQuota | null> {
   if (model?.provider !== "claude-code" && model?.provider !== "anthropic") return null;
 
   try {

@@ -39,7 +39,7 @@ import { EditorPerfProfiler, readEditorPerfOptions } from "./editor-performance.
 import { CoreContextUsageCache, estimateInitialContextTokens, estimateUnknownContextUsage, resolveDisplayContextUsage, type CoreContextUsage } from "./context-usage.ts";
 import { isStaleExtensionContextError, shouldShowStartupWelcome } from "./lifecycle.ts";
 import { getDefaultColors } from "./theme.ts";
-import { fetchClaudeQuota, fetchCodexWeeklyQuota, type ClaudeQuota, type WeeklyQuota } from "./weekly-quota.ts";
+import { fetchClaudeQuota, fetchCodexQuota, type SubscriptionQuota } from "./weekly-quota.ts";
 import { registerCdCommand } from "./cd-command.ts";
 import {
   isSupportedSuperShortcut,
@@ -1318,9 +1318,10 @@ export default function powerlineFooter(pi: ExtensionAPI) {
   let currentThinkingLevel: string | null = null;
   let liveAssistantUsage: SessionAssistantUsage | null = null;
   let approximateContextUsage: CoreContextUsage | null = null;
-  let weeklyQuota: WeeklyQuota | null = null;
-  let claudeQuota: ClaudeQuota | null = null;
-  let weeklyQuotaRequestGeneration = 0;
+  let codexQuota: SubscriptionQuota | null = null;
+  let claudeQuota: SubscriptionQuota | null = null;
+  let quotaRequestGeneration = 0;
+  let quotaCountdownTimer: ReturnType<typeof setInterval> | undefined;
   let isStreaming = false;
   let tuiRef: any = null;
   let restoreFooterStatusRepaintHook: (() => void) | null = null;
@@ -1416,23 +1417,40 @@ export default function powerlineFooter(pi: ExtensionAPI) {
     statusRenderScheduler.schedule(0);
   };
 
+  const stopQuotaCountdown = () => {
+    clearInterval(quotaCountdownTimer);
+    quotaCountdownTimer = undefined;
+  };
+
+  const updateQuotaCountdown = () => {
+    const windows = [codexQuota?.fiveHour, codexQuota?.weekly, claudeQuota?.fiveHour, claudeQuota?.weekly];
+    if (!enabled || !tuiRef || !windows.some((window) => window?.resetsAt != null)) {
+      stopQuotaCountdown();
+    } else if (quotaCountdownTimer === undefined) {
+      // The countdown advances locally. Quota requests stay on the existing event path.
+      quotaCountdownTimer = setInterval(() => requestStatusRender(), 60_000);
+      quotaCountdownTimer.unref?.();
+    }
+  };
+
   const refreshQuotas = async (ctx: any): Promise<void> => {
-    const requestGeneration = ++weeklyQuotaRequestGeneration;
+    const requestGeneration = ++quotaRequestGeneration;
     const requestSessionGeneration = sessionGeneration;
-    let nextQuota: WeeklyQuota | null;
-    let nextClaudeQuota: ClaudeQuota | null;
+    let nextQuota: SubscriptionQuota | null;
+    let nextClaudeQuota: SubscriptionQuota | null;
     try {
       [nextQuota, nextClaudeQuota] = await Promise.all([
-        fetchCodexWeeklyQuota(ctx.model, ctx.modelRegistry),
+        fetchCodexQuota(ctx.model, ctx.modelRegistry),
         fetchClaudeQuota(ctx.model, ctx.modelRegistry),
       ]);
     } catch {
       return;
     }
-    if (requestGeneration !== weeklyQuotaRequestGeneration
+    if (requestGeneration !== quotaRequestGeneration
       || requestSessionGeneration !== sessionGeneration) return;
-    weeklyQuota = nextQuota;
+    codexQuota = nextQuota;
     claudeQuota = nextClaudeQuota;
+    updateQuotaCountdown();
     requestStatusRender();
   };
 
@@ -1968,9 +1986,10 @@ export default function powerlineFooter(pi: ExtensionAPI) {
     isStreaming = false;
     liveAssistantUsage = null;
     approximateContextUsage = event.reason === "reload" ? estimateUnknownContextUsage(ctx) : null;
-    weeklyQuota = null;
+    codexQuota = null;
     claudeQuota = null;
-    weeklyQuotaRequestGeneration++;
+    quotaRequestGeneration++;
+    stopQuotaCountdown();
     powerlineCompacting = false;
     cancelPostCompactionDelivery();
     if (event.reason === "reload") {
@@ -2052,9 +2071,10 @@ export default function powerlineFooter(pi: ExtensionAPI) {
     getThinkingLevelFn = null;
     currentThinkingLevel = null;
     liveAssistantUsage = null;
-    weeklyQuota = null;
+    codexQuota = null;
     claudeQuota = null;
-    weeklyQuotaRequestGeneration++;
+    quotaRequestGeneration++;
+    stopQuotaCountdown();
     tuiRef = null;
     currentEditor = null;
     resetLayoutCache();
@@ -2105,8 +2125,9 @@ export default function powerlineFooter(pi: ExtensionAPI) {
   pi.on("model_select", async (_event, ctx) => {
     currentCtx = ctx;
     coreContextUsageCache.reset();
-    weeklyQuota = null;
+    codexQuota = null;
     claudeQuota = null;
+    stopQuotaCountdown();
     requestStatusRender();
     void refreshQuotas(ctx);
   });
@@ -3084,7 +3105,7 @@ export default function powerlineFooter(pi: ExtensionAPI) {
       autoCompactEnabled: ctx.settingsManager?.getCompactionSettings?.()?.enabled ?? true,
       customCompactionEnabled: customCompactionEnabled || extensionStatuses.has(CUSTOM_COMPACTION_STATUS_KEY),
       usingSubscription,
-      weeklyQuota,
+      codexQuota,
       claudeQuota,
       queueSummary,
       sessionStartTime,
@@ -3646,6 +3667,7 @@ export default function powerlineFooter(pi: ExtensionAPI) {
       // Do not treat its branch as authoritative if the extension cwd differs.
       footerDataCwd = ctx.sessionManager?.getCwd?.() ?? null;
       tuiRef = tui;
+      updateQuotaCountdown();
       installFooterStatusRepaintHook(footerData);
       const unsub = footerData.onBranchChange(() => {
         invalidateGitStatus();
@@ -3656,6 +3678,7 @@ export default function powerlineFooter(pi: ExtensionAPI) {
 
       return {
         dispose() {
+          stopQuotaCountdown();
           unsub();
           unsubGitUpdates();
           footerDataRef = null;

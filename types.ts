@@ -1,6 +1,6 @@
 import type { Theme, ThemeColor } from "@earendil-works/pi-coding-agent";
 import type { CostCurrencyCode } from "./currency-rates.ts";
-import type { ClaudeQuota, WeeklyQuota } from "./weekly-quota.ts";
+import type { SubscriptionQuota } from "./weekly-quota.ts";
 import type { ModelIconRule } from "./model-icon.ts";
 
 // Theme color - a pi theme color name, a custom hex color, or the rainbow effect
@@ -230,8 +230,8 @@ export interface SegmentContext {
   autoCompactEnabled: boolean;
   customCompactionEnabled: boolean;
   usingSubscription: boolean;
-  weeklyQuota?: WeeklyQuota | null;
-  claudeQuota?: ClaudeQuota | null;
+  codexQuota?: SubscriptionQuota | null;
+  claudeQuota?: SubscriptionQuota | null;
   queueSummary: QueueSummary;
   sessionStartTime: number;
   shellModeActive: boolean;
