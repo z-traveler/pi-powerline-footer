@@ -162,13 +162,14 @@ export interface SeparatorDef {
   };
 }
 
-// Git status data
-export interface GitStatus {
-  branch: string | null;
+export interface GitCounts {
   staged: number;
   unstaged: number;
   untracked: number;
 }
+
+// Missing counts are unknown, not proof that the worktree is clean.
+export type GitStatus = { branch: string | null } & (GitCounts | { [Key in keyof GitCounts]: null });
 
 // Usage statistics
 export interface QueueSummary {

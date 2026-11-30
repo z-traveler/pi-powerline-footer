@@ -477,7 +477,7 @@ test("Git rendering reuses the cwd-owned provider only on demand and refreshes a
       await start({ git: { ...hiddenCounts, polling } });
       assert.match(render(), /branch-a/);
       await waitForGitUpdates();
-      assert.deepEqual(calls.map(([, args]) => args), polling === "full" ? [["status", "--porcelain"]] : []);
+      assert.deepEqual(calls.map(([, args]) => args), polling === "full" ? [["status", "--porcelain=v1", "-z"]] : []);
       t.diagnostic(`Attached ${polling}: ${calls.map(([, args]) => args?.join(" ")).join(", ") || "no subprocesses"}`);
     }
     assert.match(render(), /<warning>[^<]*branch-a<\/warning>/, "full mode keeps dirty coloring with hidden counts");

@@ -229,22 +229,21 @@ const gitSegment: StatusLineSegment = {
     const icons = getIcons();
     const opts = ctx.options.git ?? {};
     const { branch, staged, unstaged, untracked } = ctx.git;
-    const gitStatus = (staged > 0 || unstaged > 0 || untracked > 0) 
-      ? { staged, unstaged, untracked } 
-      : null;
+    const known = staged !== null && unstaged !== null && untracked !== null;
+    const gitStatus = known && (staged > 0 || unstaged > 0 || untracked > 0) ? { staged, unstaged, untracked } : null;
 
     if (!branch && !gitStatus) return { content: "", visible: false };
 
-    const isDirty = gitStatus && (gitStatus.staged > 0 || gitStatus.unstaged > 0 || gitStatus.untracked > 0);
     const showBranch = opts.showBranch !== false;
-    const branchColor: SemanticColor = isDirty ? "gitDirty" : "gitClean";
+    const branchColor: SemanticColor = gitStatus ? "gitDirty" : "gitClean";
 
     // Build content - color branch separately from indicators
     let content = "";
     if (showBranch && branch) {
       // Color just the branch name (icon + branch text)
       const branchIcon = resolveBranchIcon(icons, opts.hostIcon === true, ctx.cwd);
-      content = color(ctx, branchColor, withIcon(branchIcon, branch));
+      const label = withIcon(branchIcon, branch);
+      content = known ? color(ctx, branchColor, label) : ctx.theme.fg("dim", label);
     }
 
     // Add status indicators (each with their own color, not wrapped)

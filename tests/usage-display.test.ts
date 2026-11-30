@@ -60,6 +60,14 @@ function createSegmentContext(options: StatusLineSegmentOptions = {}, overrides:
   };
 }
 
+test("an unreadable Git status shows the branch in a neutral color, not the clean color", () => {
+  const theme = { fg: (color, text) => `<${color}>${text}</${color}>` };
+  const unknown = createSegmentContext({}, { theme, git: { branch: "main", staged: null, unstaged: null, untracked: null } });
+  const clean = createSegmentContext({}, { theme, git: { branch: "main", staged: 0, unstaged: 0, untracked: 0 } });
+  assert.equal(renderSegment("git", unknown).content, "<dim>⎇ main</dim>");
+  assert.equal(renderSegment("git", clean).content, "<success>⎇ main</success>");
+});
+
 // ── context_pct format ──────────────────────────────────────────────────────
 
 test("context_pct defaults to the demo percentage/window rendering", () => {

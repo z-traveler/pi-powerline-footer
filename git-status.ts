@@ -1,11 +1,11 @@
 import { spawn } from "node:child_process";
 import { resolve } from "node:path";
-import type { GitStatus } from "./types.ts";
+import type { GitCounts, GitStatus } from "./types.ts";
+
+const UNKNOWN_COUNTS = { staged: null, unstaged: null, untracked: null } as const;
 
 interface CachedGitStatus {
-  staged: number;
-  unstaged: number;
-  untracked: number;
+  counts: GitCounts | null;
   timestamp: number;
 }
 
@@ -70,42 +70,24 @@ export function subscribeGitUpdates(listener: () => void): () => void {
   return () => updateListeners.delete(listener);
 }
 
-/**
- * Parse git status --porcelain output
- * 
- * Format: XY filename
- * X = index status, Y = working tree status
- * ?? = untracked
- * Other X values = staged
- * Other Y values = unstaged
- */
-function parseGitStatusOutput(output: string): { staged: number; unstaged: number; untracked: number } {
-  let staged = 0;
-  let unstaged = 0;
-  let untracked = 0;
-
-  for (const line of output.split("\n")) {
-    if (!line) continue;
-    const x = line[0];
-    const y = line[1];
-
-    if (x === "?" && y === "?") {
-      untracked++;
-      continue;
-    }
-
-    // X position (index/staged)
-    if (x && x !== " " && x !== "?") {
-      staged++;
-    }
-
-    // Y position (working tree/unstaged)
-    if (y && y !== " ") {
-      unstaged++;
+function parseGitStatusOutput(output: string): GitCounts | null {
+  const records = output.split("\0");
+  if (records.pop() !== "") return null;
+  const counts = { staged: 0, unstaged: 0, untracked: 0 };
+  for (let i = 0; i < records.length; i++) {
+    const record = records[i]!;
+    if (record.length < 4 || !/^[ MADRCUT?!]{2} /.test(record)) return null;
+    const x = record[0];
+    const y = record[1];
+    // Porcelain v1 -z puts the source of a rename/copy in the next field.
+    if ((x === "R" || x === "C" || y === "R" || y === "C") && !records[++i]) return null;
+    if (x === "?" && y === "?") counts.untracked++;
+    else if (x !== "!") {
+      if (x !== " ") counts.staged++;
+      if (y !== " ") counts.unstaged++;
     }
   }
-
-  return { staged, unstaged, untracked };
+  return counts;
 }
 
 /**
@@ -246,8 +228,8 @@ export function getGitRemoteHost(cwd = process.cwd()): GitHost | null {
 /**
  * Fetch git status asynchronously
  */
-async function fetchGitStatus(cwd: string): Promise<{ staged: number; unstaged: number; untracked: number } | null> {
-  const output = await runGit(["status", "--porcelain"], cwd, 500);
+async function fetchGitStatus(cwd: string): Promise<GitCounts | null> {
+  const output = await runGit(["status", "--porcelain=v1", "-z"], cwd, 500);
   if (output === null) return null;
   return parseGitStatusOutput(output);
 }
@@ -305,42 +287,24 @@ export function getGitStatus(providerBranch: string | null, pollingMode: GitPoll
   const now = Date.now();
   const branch = pollingMode === "off" ? providerBranch : getCurrentBranch(providerBranch, cwd);
 
-  if (pollingMode !== "full") {
-    return { branch, staged: 0, unstaged: 0, untracked: 0 };
-  }
+  if (pollingMode !== "full") return { branch, ...UNKNOWN_COUNTS };
 
   // Refresh expired data in the background, serving the last known counts.
   if (!pendingFetch && (!cachedStatus || now - cachedStatus.timestamp >= statusTtlMs)) {
-    const fetchId = invalidationCounter; // Capture current counter
-    pendingFetch = fetchGitStatus(cwd).then((result) => {
-      // Cache result if no invalidation happened (including null for non-git dirs)
-      if (fetchId === invalidationCounter) {
-        const nextStatus = result
-          ? { staged: result.staged, unstaged: result.unstaged, untracked: result.untracked, timestamp: Date.now() }
-          : { staged: 0, unstaged: 0, untracked: 0, timestamp: Date.now() };
-        const changed = !cachedStatus
-          ? nextStatus.staged !== 0 || nextStatus.unstaged !== 0 || nextStatus.untracked !== 0
-          : cachedStatus.staged !== nextStatus.staged
-            || cachedStatus.unstaged !== nextStatus.unstaged
-            || cachedStatus.untracked !== nextStatus.untracked;
-        cachedStatus = nextStatus;
-        if (changed) notifyGitUpdate();
-      }
+    const fetchId = invalidationCounter;
+    pendingFetch = fetchGitStatus(cwd).then((counts) => {
+      if (fetchId !== invalidationCounter) return;
+      const previous = cachedStatus?.counts;
+      const changed = previous?.staged !== counts?.staged
+        || previous?.unstaged !== counts?.unstaged
+        || previous?.untracked !== counts?.untracked;
+      cachedStatus = { counts, timestamp: Date.now() };
+      if (changed) notifyGitUpdate();
       if (fetchId === invalidationCounter) pendingFetch = null;
     });
   }
 
-  // Return last cached or empty
-  if (cachedStatus) {
-    return { 
-      branch, 
-      staged: cachedStatus.staged,
-      unstaged: cachedStatus.unstaged,
-      untracked: cachedStatus.untracked,
-    };
-  }
-
-  return { branch, staged: 0, unstaged: 0, untracked: 0 };
+  return { branch, ...(cachedStatus?.counts ?? UNKNOWN_COUNTS) };
 }
 
 /**

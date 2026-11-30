@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import childProcess, { execFileSync } from "node:child_process";
+import { syncBuiltinESMExports } from "node:module";
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -42,8 +43,51 @@ test("status refresh preserves dirty coloring data until new counts arrive", asy
   assert.equal(getGitStatus("main", "full", cwd).staged, 1);
   await waitForGitUpdates();
   assert.deepEqual(getGitStatus("main", "full", cwd), { branch: "main", staged: 1, unstaged: 1, untracked: 1 });
-  assert.deepEqual(getGitStatus("main", "branch", cwd), { branch: "main", staged: 0, unstaged: 0, untracked: 0 });
+  assert.deepEqual(getGitStatus("main", "branch", cwd), { branch: "main", staged: null, unstaged: null, untracked: null });
 });
+
+test("porcelain rename source paths are not counted as separate status records", async (t) => {
+  const { repo, git } = fixture(t);
+  const cwd = repo("main", "github.com");
+  // The rename source path itself looks like an unstaged status record.
+  writeFileSync(join(cwd, " M source"), "move me");
+  git(cwd, "add", "--", " M source");
+  git(cwd, "-c", "user.name=Test", "-c", "user.email=test@example.com", "-c", "commit.gpgSign=false", "commit", "-qm", "fixture");
+  git(cwd, "mv", "--", " M source", "new name");
+  writeFileSync(join(cwd, process.platform === "win32" ? "not tracked" : "not\ntracked"), "untracked");
+  getGitStatus("main", "full", cwd);
+  await waitForGitUpdates();
+  assert.deepEqual(getGitStatus("main", "full", cwd), { branch: "main", staged: 1, unstaged: 0, untracked: 1 });
+});
+
+for (const failure of ["nonzero exit", "timeout"]) {
+  test(`Git status becomes unknown after ${failure} instead of repainting a dirty repo clean`, async (t) => {
+    const { repo } = fixture(t);
+    const cwd = repo("main", "github.com");
+    writeFileSync(join(cwd, "dirty"), "tracked only by status");
+    getGitStatus("main", "full", cwd);
+    await waitForGitUpdates();
+    assert.equal(getGitStatus("main", "full", cwd).untracked, 1);
+
+    const spawn = childProcess.spawn;
+    t.mock.method(childProcess, "spawn", (file, args, options) => {
+      const script = failure === "timeout" ? "setInterval(() => {}, 5000)" : "process.exit(2)";
+      return file === "git" && args[0] === "status"
+        ? spawn(process.execPath, ["-e", script], options)
+        : spawn(file, args, options);
+    });
+    syncBuiltinESMExports();
+    try {
+      invalidateGitStatus();
+      assert.equal(getGitStatus("main", "full", cwd).untracked, 1);
+      await waitForGitUpdates();
+      assert.deepEqual(getGitStatus("main", "full", cwd), { branch: "main", staged: null, unstaged: null, untracked: null });
+    } finally {
+      t.mock.restoreAll();
+      syncBuiltinESMExports();
+    }
+  });
+}
 
 test("unchanged git refreshes settle without requesting another render", async (t) => {
   const { repo } = fixture(t);
@@ -151,18 +195,18 @@ test("cwd changes clear displayed status, branch and host, including in-flight r
   getGitStatus(null, "full", a);
   getGitRemoteHost(a);
   const oldReads = waitForGitUpdates();
-  assert.deepEqual(getGitStatus(null, "off", b), { branch: null, staged: 0, unstaged: 0, untracked: 0 });
+  assert.deepEqual(getGitStatus(null, "off", b), { branch: null, staged: null, unstaged: null, untracked: null });
   await oldReads;
-  assert.deepEqual(getGitStatus(null, "full", b), { branch: null, staged: 0, unstaged: 0, untracked: 0 });
+  assert.deepEqual(getGitStatus(null, "full", b), { branch: null, staged: null, unstaged: null, untracked: null });
   assert.equal(getGitRemoteHost(b), null);
   await waitForGitUpdates();
   assert.deepEqual(getGitStatus(null, "full", b), { branch: "beta", staged: 0, unstaged: 0, untracked: 0 });
   assert.equal(getGitRemoteHost(b), "gitlab");
-  assert.deepEqual(getGitStatus(null, "full", root), { branch: null, staged: 0, unstaged: 0, untracked: 0 });
+  assert.deepEqual(getGitStatus(null, "full", root), { branch: null, staged: null, unstaged: null, untracked: null });
   getGitRemoteHost(root);
   await waitForGitUpdates();
   assert.equal(getGitRemoteHost(root), null);
-  assert.deepEqual(getGitStatus(null, "full", root), { branch: null, staged: 0, unstaged: 0, untracked: 0 });
+  assert.deepEqual(getGitStatus(null, "full", root), { branch: null, staged: null, unstaged: null, untracked: null });
 });
 
 test("attached, detached and worktree branch displays follow repository transitions", async (t) => {
@@ -190,7 +234,7 @@ test("attached, detached and worktree branch displays follow repository transiti
   getGitStatus("feature", "full", worktree);
   await waitForGitUpdates();
   assert.deepEqual(getGitStatus("feature", "full", worktree), { branch: "feature", staged: 0, unstaged: 1, untracked: 1 });
-  assert.deepEqual(getGitStatus("main", "off", cwd), { branch: "main", staged: 0, unstaged: 0, untracked: 0 });
+  assert.deepEqual(getGitStatus("main", "off", cwd), { branch: "main", staged: null, unstaged: null, untracked: null });
 });
 
 test("status refresh honors the configured TTL", async (t) => {

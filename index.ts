@@ -3069,7 +3069,7 @@ export default function powerlineFooter(pi: ExtensionAPI) {
     // Full mode retains counts for dirty branch coloring, even with hidden indicators.
     const gitStatus = showGit
       ? getGitStatus(gitBranch, gitOptions?.polling, ctx.cwd, gitOptions?.statusTtlMs)
-      : { branch: null, staged: 0, unstaged: 0, untracked: 0 };
+      : { branch: null, staged: null, unstaged: null, untracked: null };
     const extensionStatuses = footerDataRef?.getExtensionStatuses() ?? new Map();
     const customItemsById = new Map(config.customItems.map((item) => [item.id, item]));
     const hiddenExtensionStatusKeys = collectHiddenExtensionStatusKeys(config.customItems, config.hiddenExtensionStatusKeys);

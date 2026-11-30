@@ -50,7 +50,7 @@ test("footer git polling handles a synchronous spawn failure", async (t) => {
   try {
     invalidateGitStatus();
     const cwd = mkdtempSync(join(tmpdir(), "powerline-git-spawn-"));
-    const fallback = { branch: "main", staged: 0, unstaged: 0, untracked: 0 };
+    const fallback = { branch: "main", staged: null, unstaged: null, untracked: null };
     assert.deepEqual(getGitStatus("main", "full", cwd), fallback);
     await assert.doesNotReject(waitForGitUpdates());
     assert.deepEqual(getGitStatus("main", "full", cwd), fallback);
@@ -99,7 +99,7 @@ test("the git process the footer spawns receives GIT_OPTIONAL_LOCKS=0", { skip: 
 
   assert.ok(existsSync(log), "expected the footer to spawn git");
   const calls = readFileSync(log, "utf8").trim().split("\n");
-  const status = calls.filter((line) => line.includes("ARGS=status --porcelain"));
+  const status = calls.filter((line) => line.includes("ARGS=status --porcelain=v1 -z"));
   assert.ok(status.length > 0, `expected a status call, got:\n${calls.join("\n")}`);
   for (const call of calls) {
     assert.match(call, /GIT_OPTIONAL_LOCKS=0/, `git spawned without the lock opt-out: ${call}`);
