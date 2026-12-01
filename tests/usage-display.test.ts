@@ -68,6 +68,18 @@ test("an unreadable Git status shows the branch in a neutral color, not the clea
   assert.equal(renderSegment("git", clean).content, "<success>⎇ main</success>");
 });
 
+test("a dirty Git segment gives the branch and all counts the same color", () => {
+  const theme = { fg: (color, text) => `<${color}>${text}</${color}>` };
+  const git = { branch: "main", staged: 2, unstaged: 1, untracked: 3 };
+  const dirty = createSegmentContext({}, { theme, git });
+  const counts = createSegmentContext({ git: { showBranch: false, showStaged: false } }, {
+    theme, git, colors: { gitDirty: "accent" },
+  });
+
+  assert.equal(renderSegment("git", dirty).content, "<warning>⎇ main *1 +2 ?3</warning>");
+  assert.equal(renderSegment("git", counts).content, "<accent>⎇ *1 ?3</accent>");
+});
+
 test("configured context warning and error thresholds keep the exact boundary semantics", () => {
   const renderContext = (settings: Record<string, unknown>, percent: number) => {
     const { segmentOptions } = parsePowerlineConfig({ context: { format: "percent" }, ...settings }, ["default"]);

@@ -182,8 +182,8 @@ export async function fetchClaudeQuota(
 
 export function formatQuotaReset(resetsAt: number | null, now = Date.now()): string | null {
   if (resetsAt === null) return null;
-  const seconds = Math.max(0, resetsAt - now / 1000);
-  if (seconds < 60) return "now";
+  const seconds = Math.ceil((resetsAt * 1000 - now) / 1000);
+  if (seconds <= 0) return "待刷新";
   if (seconds < 60 * 60) return `${Math.ceil(seconds / 60)}m`;
   if (seconds < 24 * 60 * 60) return `${Math.ceil(seconds / (60 * 60))}h`;
   return `${Math.ceil(seconds / (24 * 60 * 60))}d`;

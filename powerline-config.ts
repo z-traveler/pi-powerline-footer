@@ -181,6 +181,7 @@ function normalizeStatusLineSegmentId(value: unknown, customItemIds: ReadonlySet
   if (typeof value !== "string") return null;
 
   const normalized = value.trim();
+  if (normalized === "weekly_quota") return "quota";
   if (BUILTIN_STATUS_LINE_SEGMENT_ID_SET.has(normalized)) {
     return normalized as StatusLineSegmentId;
   }

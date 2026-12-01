@@ -52,18 +52,18 @@ export function getThinkingText(level: string): string | undefined {
   return THINKING_TEXT_UNICODE[level];
 }
 
-// Nerd Font icons (matching oh-my-pi exactly)
+// Nerd Font icons for the HUD
 export const NERD_ICONS: IconSet = {
   pi: "\uE22C",         // nf-oct-pi (stylized pi icon)
   model: "\uEC19",      // nf-md-chip (model/AI chip)
-  folder: "\uF115",     // nf-fa-folder_open
-  branch: "\uF126",     // nf-fa-code_fork (git branch)
+  folder: "\uF07B",     // nf-fa-folder
+  branch: "\uE0A0",     // nf-pl-branch
   git: "\uF1D3",        // nf-fa-git (git logo)
   github: "\uF09B",     // nf-fa-github (octocat)
   gitlab: "\uF296",     // nf-fa-gitlab (tanuki)
   bitbucket: "\uF171",  // nf-fa-bitbucket
   tokens: "\uE26B",     // nf-seti-html (tokens symbol)
-  context: "\uF1C0",    // nf-fa-database (stable Nerd Fonts v3 database)
+  context: "◫",
   cost: "\uF155",       // nf-fa-dollar
   time: "\uF017",       // nf-fa-clock_o
   agents: "\uF0C0",     // nf-fa-users

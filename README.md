@@ -205,7 +205,7 @@ Use `powerline.layout` to override segment order and grouping while keeping the 
 
 A present `left`, `right`, or `secondary` array replaces that preset group exactly; an empty array clears it. Omitted groups keep the preset entries and automatically append custom items by their configured `position`. Explicitly listing a segment moves it out of omitted preset groups, and explicitly placed custom items are not auto-appended elsewhere. `disabledSegments` is applied after layout. `separator` accepts any style listed below; omit it to keep the preset’s separator.
 
-`right` segments are pinned to the terminal's right edge. They reserve their rendered width first; left and secondary segments use the remaining space and overflow to the secondary line when needed. Some segments are hidden when they have no value. The `model` segment includes available five-hour and weekly subscription capacity for `openai-codex`, `claude-code`, and OAuth-authenticated `anthropic`. The standalone `thinking` segment remains available for layouts that want the separate indicator. Unknown entries are ignored with a startup warning. The old fixed `custom` preset has been removed; combine any preset with `layout` instead.
+`right` segments are pinned to the terminal's right edge. They reserve their rendered width first; left and secondary segments use the remaining space and overflow to the secondary line when needed. Some segments are hidden when they have no value. Use `quota` and `thinking` to show those indicators separately from `model`. Unknown entries are ignored with a startup warning. The old fixed `custom` preset has been removed; combine any preset with `layout` instead.
 
 Set `powerline.padding` to an integer from `0` to `8` to control the outer spaces on each edge of every primary and secondary bar row (including wrapped rows). The default is `1`, preserving the existing layout; malformed or out-of-range values fall back to `1`. Use `0` for a flush-left bar:
 
@@ -250,11 +250,13 @@ For a compact current footer setup:
 
 Use `"model": { "display": "qualified" }` when two providers expose models with the same display name. Set `model.showThinkingLevel` to `false` to hide the inline suffix. Explicit custom layouts containing the standalone `thinking` segment suppress the preset's inline suffix unless `showThinkingLevel: true` is also explicitly configured.
 
-The `model` segment shows remaining subscription capacity with the same styling across providers: green normally, yellow below 25%, and red below 10%, followed by a compact dim reset countdown. For ChatGPT-backed `openai-codex` main models, both windows appear when available: `5h:80% (2h) · week:24% (6d)`. Codex windows are identified by duration rather than their `primary_window` or `secondary_window` position.
+Subscription quota appears inline in `model` by default. To display `model  5h:80% (2h) · week:24% (6d)`, insert `"quota"` immediately after `"model"` in `powerline.layout.left` and use `"separator": "powerline-thin"` with Nerd Fonts. `weekly_quota` is an alias for `quota`. When the layout shows the standalone segment, the model does not repeat the quota.
+
+Across providers, remaining capacity is green normally, yellow below 25%, and red below 10%, followed by a dim reset countdown. For ChatGPT-backed `openai-codex` models, both windows appear when available and are identified by duration rather than their `primary_window` or `secondary_window` position.
 
 For `claude-code` and OAuth-authenticated `anthropic` main models, it shows both available windows, for example `5h:80% (2h) · week:24% (6d)`. These are the account's aggregate five-hour and seven-day limits, not model-specific weekly buckets. `claude-code` uses the existing access token in Claude Code's `.credentials.json` under `PI_CLAUDE_CODE_CONFIG_DIR`, `CLAUDE_CONFIG_DIR`, or `~/.claude`; the footer never copies, writes, or refreshes that token. Native `anthropic` uses Pi's OAuth credential instead. API-key and gateway models such as CMH do not display local Claude subscription capacity.
 
-Quota queries run in the background at session start, model selection, and agent completion, using Pi's network/proxy configuration. Reset countdowns repaint every 60 seconds while idle without making another quota request. Missing credentials, unavailable windows, and failed requests hide the corresponding indicators rather than assuming full capacity. Claude's usage endpoint is not a stable public API and may change. Quota rendering is independent of `cost`, so billable API subagent costs can remain visible. Legacy `weekly_quota` layout entries remain accepted but render nothing.
+Quota queries run in the background at session start, model selection, agent completion, and every 10 minutes while the footer is active, using Pi's network/proxy configuration. The reset countdown repaints locally every 60 seconds without a request. Less than a minute remaining displays `1m`; an expired window displays `待刷新` until the next reading. Missing credentials, unavailable windows, and failed requests hide the corresponding indicators rather than assuming full capacity. Claude's usage endpoint is not a stable public API and may change. Quota rendering is independent of `cost`, so billable API subagent costs can remain visible.
 
 `cost.currency` accepts `USD`, `CNY`, `EUR`, `GBP`, `JPY`, `CAD`, `AUD`, `CHF`, `INR`, or `KRW`. Pi reports costs in USD; non-USD display uses a keyless USD FX rate fetched in the background and cached for 24 hours under the Pi agent directory. If no cached rate is available yet, the cost segment renders `-- CODE` until a later footer refresh can use the fetched rate.
 
@@ -579,7 +581,7 @@ The origin remote is detected (SSH or HTTPS) and mapped to an icon: GitHub (), G
 
 ## Segments
 
-`pi` · `model` · `thinking` · `shell_mode` · `path` · `git` · `subagents` · `token_in` · `token_out` · `token_total` · `cost` · `context_pct` · `context_total` · `time_spent` · `time` · `session` · `agent` · `hostname` · `cache_read` · `cache_write` · `extension_statuses`
+`pi` · `model` · `quota` · `thinking` · `shell_mode` · `path` · `git` · `subagents` · `token_in` · `token_out` · `token_total` · `cost` · `context_pct` · `context_total` · `time_spent` · `time` · `session` · `agent` · `hostname` · `cache_read` · `cache_write` · `extension_statuses`
 
 The `agent` segment shows the main agent selected by pi-subagents' `--agent` flag and stays hidden for ordinary sessions.
 
@@ -597,10 +599,11 @@ Colors are configurable via pi's theme system. Each preset defines its own color
 |----------|-------------|-------------|
 | `pi` | `#febc38` | Pi mark |
 | `model` | `#d787af` | Model name |
+| `fastActive` | `#82B89D` | Active Session Fast badge |
 | `shellMode` | `accent` | Bash mode segment |
 | `path` | `#00afaf` | Directory path |
-| `gitClean` | `success` | Git branch (clean) |
-| `gitDirty` | `warning` | Git branch (dirty) |
+| `gitClean` | `success` | Git segment (clean) |
+| `gitDirty` | `warning` | Git segment (dirty) |
 | `thinking` | `thinkingOff` | Thinking level (`off`) |
 | `thinkingMinimal` | `thinkingMinimal` | Thinking level (`minimal`) |
 | `thinkingLow` | `thinkingLow` | Thinking level (`low`) |
@@ -616,6 +619,8 @@ Colors are configurable via pi's theme system. Each preset defines its own color
 | `cacheHitError` | `error` | Cache hit rate <30% |
 | `cost` | `text` | Cost display |
 | `tokens` | `muted` | Token counts |
+
+Git status uses `dim` when change counts are unknown.
 
 ### Custom Theme Override
 
@@ -645,7 +650,7 @@ Colors can be:
 - **Hex colors**: `#ff5500`, `#d787af`
 - **`rainbow`**: the multi-color gradient used for the `high`, `xhigh`, and `max` thinking levels by default
 
-Icons can be any string, including `""` when you want to suppress a specific glyph entirely.
+Icons can be any string, including `""` to suppress a glyph. Set `icons.pi` to customize the Pi marker (`π` in fallback mode, `\uE22C` with Nerd Fonts).
 
 For npm package installs, this documented agent-dir file is separate from the package files under `~/.pi/agent/npm/node_modules`. The extension reads the agent-dir override first, then falls back to a `theme.json` colocated with the loaded extension file. Use `/reload` or restart Pi after creating or editing `theme.json`.
 

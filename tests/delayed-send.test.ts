@@ -185,7 +185,7 @@ test("clicking a scrolled fast-rendered draft uses the displayed row and column"
   const h = await editorHarness(t, {});
   h.editor.setText(Array.from({ length: 81 }, (_, index) => `draft ${index}`).join("\n"));
   const rows = h.render(40);
-  assert.match(rows[1]!, /draft 74/);
-  clickEditor(h.editor, 8, 1, rows.length);
+  assert.equal(rows[1]!.indexOf("draft 74"), 3);
+  clickEditor(h.editor, 5, 1, rows.length);
   assert.deepEqual(h.editor.getCursor(), { line: 74, col: 2 });
 });

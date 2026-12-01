@@ -11,6 +11,7 @@ export type ThemeLike = Pick<Theme, "fg">;
 export type SemanticColor =
   | "pi"
   | "model"
+  | "fastActive"
   | "shellMode"
   | "path"
   | "gitDirty"
@@ -41,6 +42,7 @@ export type ColorScheme = Partial<Record<SemanticColor, ColorValue>>;
 export const BUILTIN_STATUS_LINE_SEGMENT_IDS = [
   "pi",
   "model",
+  "quota",
   "weekly_quota",
   "shell_mode",
   "path",
@@ -231,6 +233,7 @@ export interface SegmentContext {
   autoCompactEnabled: boolean;
   customCompactionEnabled: boolean;
   usingSubscription: boolean;
+  standaloneQuota?: boolean;
   codexQuota?: SubscriptionQuota | null;
   claudeQuota?: SubscriptionQuota | null;
   queueSummary: QueueSummary;

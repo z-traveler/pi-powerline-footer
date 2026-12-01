@@ -25,6 +25,7 @@ export interface PowerlineThemeConfig {
 const DEFAULT_COLORS: Required<ColorScheme> = {
   pi: "#febc38",
   model: "#d787af",  // Pink/mauve (matching original colors.ts)
+  fastActive: "#82B89D", // DSH quiet-dark success
   shellMode: "accent",
   path: "#00afaf",  // Teal/cyan (matching original colors.ts)
   gitDirty: "warning",

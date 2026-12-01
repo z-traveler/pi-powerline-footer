@@ -210,7 +210,10 @@ test("unavailable Claude credentials, network errors and rejected usage requests
 test("quota reset uses a compact countdown", () => {
   const now = 1_700_000_000_000;
 
-  assert.equal(formatQuotaReset(now / 1000 + 45, now), "now");
+  assert.equal(formatQuotaReset(now / 1000 + 0.001, now), "1m");
+  assert.equal(formatQuotaReset(now / 1000 + 45, now), "1m");
+  assert.equal(formatQuotaReset(now / 1000, now), "待刷新");
+  assert.equal(formatQuotaReset(now / 1000 - 60, now), "待刷新");
   assert.equal(formatQuotaReset(now / 1000 + 20 * 60, now), "20m");
   assert.equal(formatQuotaReset(now / 1000 + 5 * 60 * 60, now), "5h");
   assert.equal(formatQuotaReset(now / 1000 + 6 * 24 * 60 * 60, now), "6d");
@@ -269,23 +272,24 @@ test("Claude quota thresholds match Codex, and other main models never show stal
   }
 });
 
-test("idle quota reset countdown repaints every minute without refetching and stops on shutdown", async (t) => {
-  const root = mkdtempSync(join(tmpdir(), "powerline-quota-countdown-"));
+function quotaFooterHarness(t: test.TestContext, left: string[], rateLimit: () => object) {
+  const root = mkdtempSync(join(tmpdir(), "powerline-quota-"));
   const previousAgentDir = process.env.PI_CODING_AGENT_DIR;
+  const previousNerdFonts = process.env.POWERLINE_NERD_FONTS;
   process.env.PI_CODING_AGENT_DIR = root;
+  process.env.POWERLINE_NERD_FONTS = "1";
   t.after(() => {
     if (previousAgentDir === undefined) delete process.env.PI_CODING_AGENT_DIR;
     else process.env.PI_CODING_AGENT_DIR = previousAgentDir;
+    if (previousNerdFonts === undefined) delete process.env.POWERLINE_NERD_FONTS;
+    else process.env.POWERLINE_NERD_FONTS = previousNerdFonts;
     rmSync(root, { recursive: true, force: true });
   });
   writeFileSync(join(root, "settings.json"), JSON.stringify({
-    powerline: { welcome: false, placement: "below", layout: { left: ["model"], right: [], secondary: [] } },
+    powerline: { welcome: false, placement: "below", layout: { left, right: [], secondary: [] } },
   }));
   t.mock.timers.enable({ apis: ["Date", "setTimeout", "setInterval"], now: 1_800_000_000_000 });
-  const resetsAt = Date.now() / 1000 + 180;
-  const fetchMock = t.mock.method(globalThis, "fetch", async () => Response.json({ rate_limit: {
-    primary_window: { used_percent: 20, limit_window_seconds: 18_000, reset_at: resetsAt },
-  } }));
+  const fetchMock = t.mock.method(globalThis, "fetch", async () => Response.json({ rate_limit: rateLimit() }));
   const handlers = new Map<string, (event: object, ctx: unknown) => unknown>();
   const theme = { fg: (_color: string, text: string) => text };
   let widget: { render(width: number): string[] } | undefined;
@@ -300,7 +304,7 @@ test("idle quota reset countdown repaints every minute without refetching and st
     modelRegistry: { getApiKeyAndHeaders: async () => ({ ok: true, apiKey: fakeAccessToken() }) },
     sessionManager: { getBranch: () => [], getSessionId: () => "countdown-test", getCwd: () => root },
     ui: {
-      theme, getEditorText: () => "", setEditorComponent() {}, setStatus() {}, setHeader() {}, setWorkingMessage() {},
+      theme, getEditorText: () => "", setEditorComponent() {}, setStatus() {}, setHeader() {}, setWorkingMessage() {}, notify() {},
       setFooter: (factory) => factory(tui, theme, footerData),
       setWidget(key, factory) { if (key === "powerline-top") widget = factory?.(tui, theme); },
     },
@@ -308,31 +312,91 @@ test("idle quota reset countdown repaints every minute without refetching and st
   (powerlineFooter as unknown as (api: object) => void)({
     on: (name, handler) => handlers.set(name, handler), registerCommand() {},
   });
-  await handlers.get("session_start")?.({ reason: "new" }, ctx);
+  return {
+    frames,
+    fetchMock,
+    start: () => handlers.get("session_start")?.({ reason: "new" }, ctx),
+    shutdown: () => handlers.get("session_shutdown")?.({ reason: "quit" }, ctx),
+  };
+}
+
+for (const segments of [["quota"], ["weekly_quota"], ["quota", "weekly_quota"]]) {
+  test(`the ${segments.join(" + ")} layout shows quota once after the model separator`, async (t) => {
+    const h = quotaFooterHarness(t, ["model", ...segments], () => {
+      const now = Date.now() / 1000;
+      return {
+        primary_window: { used_percent: 20, limit_window_seconds: 18_000, reset_at: now + 2 * 3600 },
+        secondary_window: { used_percent: 76, limit_window_seconds: WEEK_SECONDS, reset_at: now + 6 * 86_400 },
+      };
+    });
+    await h.start();
+    try {
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      t.mock.timers.tick(40);
+      assert.match(stripTerminalSequences(h.frames.at(-1)!), /gpt-5\.6-sol \uE0B1 5h:80% \(2h\) · week:24% \(6d\) $/);
+    } finally {
+      await h.shutdown();
+    }
+  });
+}
+
+test("idle quota repaints each minute, refetches every ten minutes, and stops on shutdown", async (t) => {
+  let used = 20;
+  let resetsAt = 1_800_000_000 + 180;
+  const h = quotaFooterHarness(t, ["model"], () => ({
+    primary_window: { used_percent: used, limit_window_seconds: 18_000, reset_at: resetsAt },
+  }));
+  const { fetchMock, frames } = h;
+  const startedAt = Date.now();
+  const tickTo = (elapsedMs: number) => t.mock.timers.tick(startedAt + elapsedMs - Date.now());
+  const settleFetch = () => new Promise<void>((resolve) => setImmediate(resolve));
+  await h.start();
   try {
-    await new Promise<void>((resolve) => setImmediate(resolve));
+    await settleFetch();
     assert.equal(fetchMock.mock.callCount(), 1);
     t.mock.timers.tick(40);
-    assert.match(frames.at(-1)!, /5h:80% \(3m\)/);
-    t.mock.timers.tick(60_000);
+    assert.match(stripTerminalSequences(frames.at(-1)!), /gpt-5\.6-sol 5h:80% \(3m\)/);
+    tickTo(60_000);
     t.mock.timers.tick(40);
     assert.match(frames.at(-1)!, /5h:80% \(2m\)/);
+    tickTo(120_000);
+    t.mock.timers.tick(40);
+    assert.match(frames.at(-1)!, /5h:80% \(1m\)/);
+    tickTo(180_000);
+    t.mock.timers.tick(40);
+    assert.match(frames.at(-1)!, /5h:80% \(待刷新\)/);
+
+    tickTo(599_999);
+    await settleFetch();
     assert.equal(fetchMock.mock.callCount(), 1);
+    used = 30;
+    resetsAt = (startedAt + 600_000) / 1000 + 180;
+    tickTo(600_000);
+    await settleFetch();
+    assert.equal(fetchMock.mock.callCount(), 2);
+    t.mock.timers.tick(40);
+    assert.match(frames.at(-1)!, /5h:70% \(3m\)/);
+
+    tickTo(1_200_000);
+    await settleFetch();
+    assert.equal(fetchMock.mock.callCount(), 3);
   } finally {
-    await handlers.get("session_shutdown")?.({ reason: "quit" }, ctx);
+    await h.shutdown();
   }
   const lastFrameCount = frames.length;
-  t.mock.timers.tick(120_000);
+  t.mock.timers.tick(600_000);
+  await settleFetch();
   assert.equal(frames.length, lastFrameCount);
-  assert.equal(fetchMock.mock.callCount(), 1);
+  assert.equal(fetchMock.mock.callCount(), 3);
 });
 
-test("model omits weekly quota for non-Codex main models and the legacy segment stays hidden", () => {
+test("inline and standalone quota both hide readings from a different provider", () => {
   const context = createSegmentContext({
     model: { id: "deepseek-chat", provider: "deepseek" },
     codexQuota: { fiveHour: null, weekly: { remainingPercent: 80, resetsAt: Math.floor(Date.now() / 1000) + WEEK_SECONDS } },
   });
 
   assert.equal(renderSegment("model", context).content.includes("week:"), false);
+  assert.deepEqual(renderSegment("quota", context), { content: "", visible: false });
   assert.deepEqual(renderSegment("weekly_quota", context), { content: "", visible: false });
 });

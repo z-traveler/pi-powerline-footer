@@ -41,7 +41,7 @@ function renderFastModeStatus(ctx: SegmentContext): string {
   switch (status && normalizeCompactExtensionStatus(stripTerminalSequences(status))) {
     case "fast":
     case "active":
-      return applyColor(ctx.theme, "#89d281", " ⚡︎");
+      return color(ctx, "fastActive", " ⚡︎");
     case "fast-inactive":
     case "enabled-inactive":
       return ctx.theme.fg("dim", " ⚡︎");
@@ -94,6 +94,29 @@ const piSegment: StatusLineSegment = {
   },
 };
 
+function renderSubscriptionQuota(ctx: SegmentContext, prefix = ""): string {
+  const quota = ctx.model?.provider === "openai-codex"
+    ? ctx.codexQuota
+    : ctx.model?.provider === "claude-code" || (ctx.model?.provider === "anthropic" && ctx.usingSubscription)
+      ? ctx.claudeQuota
+      : null;
+  if (!quota) return "";
+
+  const now = Date.now();
+  let content = "";
+  for (const [label, window] of [["5h", quota.fiveHour], ["week", quota.weekly]] as const) {
+    if (!window) continue;
+    const remaining = Math.round(window.remainingPercent);
+    const quotaColor = remaining < 10 ? "error" : remaining < 25 ? "warning" : "success";
+    const labelPrefix = content ? "" : prefix;
+    if (content) content += ctx.theme.fg("dim", SEP_DOT);
+    content += ctx.theme.fg(quotaColor, `${labelPrefix}${label}:${remaining}%`);
+    const reset = formatQuotaReset(window.resetsAt, now);
+    if (reset) content += ctx.theme.fg("dim", ` (${reset})`);
+  }
+  return content;
+}
+
 const modelSegment: StatusLineSegment = {
   id: "model",
   render(ctx) {
@@ -119,33 +142,17 @@ const modelSegment: StatusLineSegment = {
       }
     }
 
-    const quota = ctx.model?.provider === "openai-codex"
-      ? ctx.codexQuota
-      : ctx.model?.provider === "claude-code" || (ctx.model?.provider === "anthropic" && ctx.usingSubscription)
-        ? ctx.claudeQuota
-        : null;
-    if (quota) {
-      let first = true;
-      for (const [label, window] of [["5h", quota.fiveHour], ["week", quota.weekly]] as const) {
-        if (!window) continue;
-        const remaining = Math.round(window.remainingPercent);
-        const quotaColor = remaining < 10 ? "error" : remaining < 25 ? "warning" : "success";
-        if (!first) content += ctx.theme.fg("dim", SEP_DOT);
-        content += ctx.theme.fg(quotaColor, `${first ? " " : ""}${label}:${remaining}%`);
-        const reset = formatQuotaReset(window.resetsAt);
-        if (reset) content += ctx.theme.fg("dim", ` (${reset})`);
-        first = false;
-      }
-    }
+    if (!ctx.standaloneQuota) content += renderSubscriptionQuota(ctx, " ");
 
     return { content, visible: true };
   },
 };
 
-const weeklyQuotaSegment: StatusLineSegment = {
-  id: "weekly_quota",
-  render() {
-    return { content: "", visible: false };
+const quotaSegment: StatusLineSegment = {
+  id: "quota",
+  render(ctx) {
+    const content = renderSubscriptionQuota(ctx);
+    return { content, visible: content !== "" };
   },
 };
 
@@ -230,47 +237,22 @@ const gitSegment: StatusLineSegment = {
     const opts = ctx.options.git ?? {};
     const { branch, staged, unstaged, untracked } = ctx.git;
     const known = staged !== null && unstaged !== null && untracked !== null;
-    const gitStatus = known && (staged > 0 || unstaged > 0 || untracked > 0) ? { staged, unstaged, untracked } : null;
-
-    if (!branch && !gitStatus) return { content: "", visible: false };
+    const dirty = known && (staged > 0 || unstaged > 0 || untracked > 0);
 
     const showBranch = opts.showBranch !== false;
-    const branchColor: SemanticColor = gitStatus ? "gitDirty" : "gitClean";
-
-    // Build content - color branch separately from indicators
-    let content = "";
+    const parts: string[] = [];
     if (showBranch && branch) {
-      // Color just the branch name (icon + branch text)
-      const branchIcon = resolveBranchIcon(icons, opts.hostIcon === true, ctx.cwd);
-      const label = withIcon(branchIcon, branch);
-      content = known ? color(ctx, branchColor, label) : ctx.theme.fg("dim", label);
+      parts.push(withIcon(resolveBranchIcon(icons, opts.hostIcon === true, ctx.cwd), branch));
     }
-
-    // Add status indicators (each with their own color, not wrapped)
-    if (gitStatus) {
-      const indicators: string[] = [];
-      if (opts.showUnstaged !== false && gitStatus.unstaged > 0) {
-        indicators.push(applyColor(ctx.theme, "warning", `*${gitStatus.unstaged}`));
-      }
-      if (opts.showStaged !== false && gitStatus.staged > 0) {
-        indicators.push(applyColor(ctx.theme, "success", `+${gitStatus.staged}`));
-      }
-      if (opts.showUntracked !== false && gitStatus.untracked > 0) {
-        indicators.push(applyColor(ctx.theme, "muted", `?${gitStatus.untracked}`));
-      }
-      if (indicators.length > 0) {
-        const indicatorText = indicators.join(" ");
-        if (!content && showBranch === false) {
-          // No branch shown, color the git icon with branch color
-          content = color(ctx, branchColor, icons.git ? `${icons.git} ` : "") + indicatorText;
-        } else {
-          content += content ? ` ${indicatorText}` : indicatorText;
-        }
-      }
+    if (known) {
+      if (opts.showUnstaged !== false && unstaged > 0) parts.push(`*${unstaged}`);
+      if (opts.showStaged !== false && staged > 0) parts.push(`+${staged}`);
+      if (opts.showUntracked !== false && untracked > 0) parts.push(`?${untracked}`);
     }
+    if (parts.length === 0) return { content: "", visible: false };
 
-    if (!content) return { content: "", visible: false };
-
+    const text = withIcon(showBranch ? "" : icons.git, parts.join(" "));
+    const content = known ? color(ctx, dirty ? "gitDirty" : "gitClean", text) : ctx.theme.fg("dim", text);
     return { content, visible: true };
   },
 };
@@ -629,7 +611,8 @@ const extensionStatusesSegment: StatusLineSegment = {
 export const SEGMENTS: Record<BuiltinStatusLineSegmentId, StatusLineSegment> = {
   pi: piSegment,
   model: modelSegment,
-  weekly_quota: weeklyQuotaSegment,
+  quota: quotaSegment,
+  weekly_quota: quotaSegment,
   shell_mode: shellModeSegment,
   path: pathSegment,
   git: gitSegment,

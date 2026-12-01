@@ -85,7 +85,7 @@ test("fast editor render defers when pi embedded a status in the editor border",
   Reflect.set(editor, "workingStatusIndicator", {});
 
   assert.equal(
-    renderFastPowerlineEditor(editor, 80, { bashModeActive: false, completionsEnabled: false }),
+    renderFastPowerlineEditor(editor, 80, { completionsEnabled: false }),
     null,
   );
 });
@@ -107,7 +107,6 @@ test("fast editor render keeps Powerline chrome for large drafts", () => {
   });
 
   const rendered = renderFastPowerlineEditor(editor, 80, {
-    bashModeActive: false,
     completionsEnabled: false,
   });
 
@@ -116,11 +115,10 @@ test("fast editor render keeps Powerline chrome for large drafts", () => {
   assert.ok(rendered[0]?.startsWith(" \x1b[31m"));
   assert.ok(rendered.at(-1)?.startsWith(" \x1b[31m"));
   assert.ok(rendered.some((line) => line.includes(CURSOR_MARKER)));
-  assert.ok(rendered.some((line) => line.includes(">")));
+  assert.ok(rendered.every((line) => !line.includes(">")));
 
   editor.borderColor = (text: string) => `\x1b[34m${text}\x1b[0m`;
   const recolored = renderFastPowerlineEditor(editor, 80, {
-    bashModeActive: false,
     completionsEnabled: false,
   });
   assert.ok(recolored?.[0]?.startsWith(" \x1b[34m"));
@@ -128,7 +126,6 @@ test("fast editor render keeps Powerline chrome for large drafts", () => {
 
   delete editor.borderColor;
   const fallback = renderFastPowerlineEditor(editor, 80, {
-    bashModeActive: false,
     completionsEnabled: false,
   });
   assert.ok(fallback?.[0]?.startsWith(` ${getFgAnsiCode("sep")}`));
@@ -144,13 +141,11 @@ test("fast editor render falls back for short drafts and enabled completions", (
   Reflect.set(editor, "state", { lines: ["short"], cursorLine: 0, cursorCol: 5 });
 
   assert.equal(renderFastPowerlineEditor(editor, 80, {
-    bashModeActive: false,
     completionsEnabled: false,
   }), null);
 
   Reflect.set(editor, "state", { lines: ["x".repeat(5000)], cursorLine: 0, cursorCol: 5000 });
   assert.equal(renderFastPowerlineEditor(editor, 80, {
-    bashModeActive: false,
     completionsEnabled: true,
   }), null);
 });
@@ -164,7 +159,6 @@ test("fast editor render falls back for wide characters", () => {
   Reflect.set(editor, "state", { lines: ["漢".repeat(1300)], cursorLine: 0, cursorCol: 1291 });
 
   assert.equal(renderFastPowerlineEditor(editor, 80, {
-    bashModeActive: false,
     completionsEnabled: false,
   }), null);
 });
@@ -179,8 +173,7 @@ test("fast editor render updates the editor navigation width", () => {
   Reflect.set(editor, "state", { lines: ["x".repeat(5000)], cursorLine: 0, cursorCol: 5000 });
 
   assert.ok(renderFastPowerlineEditor(editor, 80, {
-    bashModeActive: false,
     completionsEnabled: false,
   }));
-  assert.equal(Reflect.get(editor, "lastWidth"), 76);
+  assert.equal(Reflect.get(editor, "lastWidth"), 79);
 });

@@ -108,7 +108,7 @@ test("thinking segment honors per-level colors for high through max", () => {
   assert.equal(max.content, `${hexAnsi("#333333")}thinking:max\x1b[0m`);
 });
 
-test("Session Fast inserts a text lightning before effort, bright when active and dim otherwise", () => {
+test("Session Fast uses quiet-dark green when active and dim when inactive before effort", () => {
   const context = createSegmentContext("low", { model: "#555555", thinkingLow: "#333333" });
   context.model = { id: "gpt-5.6-sol", name: "GPT-5.6 Sol", provider: "openai-codex", reasoning: true };
   context.theme = { fg: (color, text) => `${color === "dim" ? "\x1b[2m" : "\x1b[32m"}${text}\x1b[0m` };
@@ -117,7 +117,7 @@ test("Session Fast inserts a text lightning before effort, bright when active an
   for (const status of ["fast", "active", "fast-inactive", "enabled-inactive"]) {
     context.extensionStatuses.set(FAST_MODE_STATUS_KEY, `\x1b[32m${status}\x1b[0m`);
     const result = renderSegment("model", context).content;
-    const tone = status.endsWith("-inactive") ? "\x1b[2m" : hexAnsi("#89d281");
+    const tone = status.endsWith("-inactive") ? "\x1b[2m" : hexAnsi("#82B89D");
     assert.match(stripAnsi(result), /GPT-5\.6 Sol ⚡︎:low$/);
     assert.ok(result.endsWith(`${tone} ⚡︎\x1b[0m${effort}`));
   }

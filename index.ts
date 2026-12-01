@@ -1006,7 +1006,7 @@ export function colorEditorBorder(editor: unknown, text: string): string {
 export function renderFastPowerlineEditor(
   editor: unknown,
   width: number,
-  options: { bashModeActive: boolean; completionsEnabled: boolean },
+  options: { completionsEnabled: boolean },
 ): string[] | null {
   if (width < 10 || options.completionsEnabled) return null;
   if (Reflect.get(editor as object, "isInPaste") === true || Reflect.get(editor as object, "jumpMode") != null) return null;
@@ -1027,8 +1027,12 @@ export function renderFastPowerlineEditor(
 
   const terminalRows = Reflect.get(Reflect.get(editor as object, "tui") ?? {}, "terminal")?.rows;
   const maxVisibleLines = Math.max(5, Math.floor((typeof terminalRows === "number" ? terminalRows : 24) * 0.3));
-  const innerWidth = Math.max(1, width - 3);
-  const layoutWidth = Math.max(1, innerWidth - 1);
+  // Match Pi's content width: the cursor uses the right padding if there is any.
+  const getPaddingX = Reflect.get(editor as object, "getPaddingX");
+  const paddingX = typeof getPaddingX === "function"
+    ? Math.min(getPaddingX.call(editor), Math.floor((width - 1) / 2))
+    : 0;
+  const layoutWidth = Math.max(1, width - 2 * paddingX - (paddingX ? 0 : 1));
   const pastes = Reflect.get(editor as object, "pastes");
   if (pastes instanceof Map && pastes.size > 0) return null;
   const layout = collectFastEditorVisualLines(state, layoutWidth);
@@ -1048,18 +1052,13 @@ export function renderFastPowerlineEditor(
     const text = marker === "─" ? "─".repeat(width - 2) : `${marker}${"─".repeat(Math.max(0, width - 3))}`;
     return ` ${colorEditorBorder(editor, text)}`;
   };
-  const promptGlyph = options.bashModeActive ? "$" : ">";
-  const prompt = `${ansi.getFgAnsi(200, 200, 200)}${promptGlyph}${ansi.reset}`;
-  const promptPrefix = ` ${prompt} `;
-  const contPrefix = "   ";
-
+  const leftPadding = " ".repeat(paddingX);
   const lines = [border(offset > 0 ? "↑" : "─")];
-  for (let index = 0; index < visible.length; index++) {
-    const visual = visible[index]!;
+  for (const visual of visible) {
     const content = visual.cursorCol === undefined
       ? visual.text
       : renderFastCursorLine(visual.text, visual.cursorCol, Reflect.get(editor as object, "focused") === true);
-    lines.push(`${index === 0 ? promptPrefix : contPrefix}${padToWidth(content, innerWidth)}`);
+    lines.push(padToWidth(`${leftPadding}${content}`, width));
   }
   lines.push(border(offset + visible.length < layout.lines.length ? "↓" : "─"));
   return lines;
@@ -1171,8 +1170,11 @@ export function computeResponsiveLayout(
   const merged = mergeSegmentsWithCustomItems(presetDef, config.customItems, {
     layout: config.layout, disabledSegments: config.disabledSegments,
   });
+  const segmentCtx = allSegmentIds.some((id) => id === "quota" || id === "weekly_quota")
+    ? { ...ctx, standaloneQuota: true }
+    : ctx;
   const rightIds = new Set<StatusLineSegmentId>(merged.rightSegments);
-  const rightSegments = [...rightIds].map((id) => renderSegmentWithWidth(id, ctx)).filter((segment) => segment.visible);
+  const rightSegments = [...rightIds].map((id) => renderSegmentWithWidth(id, segmentCtx)).filter((segment) => segment.visible);
   const rightFitted: string[] = [];
   const rightOverflow: { content: string; width: number }[] = [];
   let rightWidth = 2 * config.padding;
@@ -1193,7 +1195,7 @@ export function computeResponsiveLayout(
   const renderedSegments: { content: string; width: number }[] = [];
   for (const segId of allSegmentIds) {
     if (rightIds.has(segId)) continue;
-    const { content, width, visible } = renderSegmentWithWidth(segId, ctx);
+    const { content, width, visible } = renderSegmentWithWidth(segId, segmentCtx);
     if (visible) {
       renderedSegments.push({ content, width });
     }
@@ -1323,6 +1325,7 @@ export default function powerlineFooter(pi: ExtensionAPI) {
   let claudeQuota: SubscriptionQuota | null = null;
   let quotaRequestGeneration = 0;
   let quotaCountdownTimer: ReturnType<typeof setInterval> | undefined;
+  let quotaRefreshTimer: ReturnType<typeof setInterval> | undefined;
   let isStreaming = false;
   let tuiRef: any = null;
   let restoreFooterStatusRepaintHook: (() => void) | null = null;
@@ -1423,12 +1426,18 @@ export default function powerlineFooter(pi: ExtensionAPI) {
     quotaCountdownTimer = undefined;
   };
 
+  const stopQuotaTimers = () => {
+    stopQuotaCountdown();
+    clearInterval(quotaRefreshTimer);
+    quotaRefreshTimer = undefined;
+  };
+
   const updateQuotaCountdown = () => {
     const windows = [codexQuota?.fiveHour, codexQuota?.weekly, claudeQuota?.fiveHour, claudeQuota?.weekly];
     if (!enabled || !tuiRef || !windows.some((window) => window?.resetsAt != null)) {
       stopQuotaCountdown();
     } else if (quotaCountdownTimer === undefined) {
-      // The countdown advances locally. Quota requests stay on the existing event path.
+      // The minute tick only repaints the local countdown.
       quotaCountdownTimer = setInterval(() => requestStatusRender(), 60_000);
       quotaCountdownTimer.unref?.();
     }
@@ -1990,7 +1999,7 @@ export default function powerlineFooter(pi: ExtensionAPI) {
     codexQuota = null;
     claudeQuota = null;
     quotaRequestGeneration++;
-    stopQuotaCountdown();
+    stopQuotaTimers();
     powerlineCompacting = false;
     cancelPostCompactionDelivery();
     if (event.reason === "reload") {
@@ -2075,7 +2084,7 @@ export default function powerlineFooter(pi: ExtensionAPI) {
     codexQuota = null;
     claudeQuota = null;
     quotaRequestGeneration++;
-    stopQuotaCountdown();
+    stopQuotaTimers();
     tuiRef = null;
     currentEditor = null;
     resetLayoutCache();
@@ -3608,7 +3617,7 @@ export default function powerlineFooter(pi: ExtensionAPI) {
           }
 
           const contentWidth = Math.max(1, width - 6);
-          const renderRounded = (lines: string[], fast = false): string[] => {
+          const renderRounded = (lines: string[]): string[] => {
             const statusContent = renderPowerlinePrimaryLines(width - 4, ctx.ui.theme)[0] ?? "";
             const border = (text: string) => ctx.ui.theme.fg("borderAccent", text);
             const visibleLines = Reflect.get(editor, "renderedVisibleLineCount");
@@ -3617,9 +3626,7 @@ export default function powerlineFooter(pi: ExtensionAPI) {
             const embeddedTopBorder = editor.renderEmbeddedTopBorder(width - 2);
             const leadingRows = embeddedTopBorder && rounded.length ? 1 : 0;
             if (typeof visibleLines === "number") {
-              // The fast renderer uses a 3-cell prompt instead of Pi's left padding.
-              const nativePadding = Math.min(editor.getPaddingX(), Math.floor((contentWidth - 1) / 2));
-              editor.roundedFrame = { width: contentWidth, leadingRows, visibleLines, inputInset: fast ? 6 - nativePadding : 3 };
+              editor.roundedFrame = { width: contentWidth, leadingRows, visibleLines, inputInset: 3 };
             }
             return leadingRows ? [" " + embeddedTopBorder, ...rounded] : rounded;
           };
@@ -3627,16 +3634,14 @@ export default function powerlineFooter(pi: ExtensionAPI) {
           if (editorPerf.options.fastRender) {
             const fastLines = editorPerf.options.enabled
               ? editorPerf.measure("editor.render.fast-probe", () => renderFastPowerlineEditor(editor, contentWidth, {
-                  bashModeActive,
                   completionsEnabled: bashModeSettings.completions,
                 }))
               : renderFastPowerlineEditor(editor, contentWidth, {
-                  bashModeActive,
                   completionsEnabled: bashModeSettings.completions,
                 });
             if (fastLines) {
               if (editorPerf.options.enabled) editorPerf.count("editor.render.fast-hit");
-              return renderRounded(fastLines, true);
+              return renderRounded(fastLines);
             }
           }
 
@@ -3669,6 +3674,10 @@ export default function powerlineFooter(pi: ExtensionAPI) {
       footerDataCwd = ctx.sessionManager?.getCwd?.() ?? null;
       tuiRef = tui;
       updateQuotaCountdown();
+      quotaRefreshTimer = setInterval(() => {
+        if (currentCtx) void refreshQuotas(currentCtx);
+      }, 600_000);
+      quotaRefreshTimer.unref?.();
       installFooterStatusRepaintHook(footerData);
       const unsub = footerData.onBranchChange(() => {
         invalidateGitStatus();
@@ -3679,7 +3688,7 @@ export default function powerlineFooter(pi: ExtensionAPI) {
 
       return {
         dispose() {
-          stopQuotaCountdown();
+          stopQuotaTimers();
           unsub();
           unsubGitUpdates();
           footerDataRef = null;

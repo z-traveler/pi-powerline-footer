@@ -2,6 +2,7 @@
   "colors": {
     "pi": "#febc38",
     "model": "#d787af",
+    "fastActive": "#82B89D",
     "shellMode": "accent",
     "path": "#00afaf",
     "gitDirty": "warning",

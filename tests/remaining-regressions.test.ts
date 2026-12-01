@@ -1,7 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { NERD_ICONS } from "../icons.ts";
 import { isSubscriptionBackedModel } from "../index.ts";
 import { isStaleExtensionContextError, shouldShowStartupWelcome } from "../lifecycle.ts";
 import { __resetCurrencyRatesForTest, __setCurrencyRatesForTest } from "../currency-rates.ts";
@@ -246,8 +245,21 @@ test("context segment shows percentage and maximum", () => {
   assert.equal(context.visible, true);
 });
 
-test("Nerd Font context icon uses stable database glyph", () => {
-  assert.equal(NERD_ICONS.context, "\uF1C0");
+test("Nerd HUD uses DSH utility glyphs and keeps the Pi marker", (t) => {
+  const ctx = createSegmentContext({
+    git: { branch: "main", staged: 0, unstaged: 0, untracked: 0 },
+    contextTokens: 4_500,
+    contextPercent: 1.7,
+    contextWindow: 272_000,
+  });
+  assert.equal(stripAnsi(renderSegment("pi", ctx).content), "π");
+
+  process.env.POWERLINE_NERD_FONTS = "1";
+  t.after(() => { process.env.POWERLINE_NERD_FONTS = "0"; });
+  assert.equal(stripAnsi(renderSegment("path", ctx).content), "\uF07B project");
+  assert.equal(stripAnsi(renderSegment("git", ctx).content), "\uE0A0 main");
+  assert.match(stripAnsi(renderSegment("context_pct", ctx).content), /^◫ 1\.7%\/272k/);
+  assert.equal(stripAnsi(renderSegment("pi", ctx).content), "\uE22C");
 });
 
 test("startup welcome predicate respects powerline.welcome false", () => {
