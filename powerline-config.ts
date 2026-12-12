@@ -7,6 +7,7 @@ import type { ColorValue, CustomItemPosition, CustomStatusItem, PowerlinePlaceme
 export type CompactPromptMode = "queue" | "native";
 export type SecondaryOverflow = "drop" | "wrap";
 export type WorkingIndicatorPlacement = "editor-border" | "above-powerline";
+export type NerdFontsSetting = boolean | "auto";
 export const DEFAULT_CONTEXT_THRESHOLDS = { warnPercent: 70, errorPercent: 90 } as const;
 
 export interface PowerlineConfig {
@@ -17,6 +18,7 @@ export interface PowerlineConfig {
   layout: StatusLineLayout | null;
   invalidLayoutSegments: string[];
   separator: StatusLineSeparatorStyle | null;
+  nerdFonts: NerdFontsSetting;
   segmentOptions: StatusLineSegmentOptions;
   placement: PowerlinePlacement;
   invalidPlacement: string | null;
@@ -106,6 +108,11 @@ function normalizeSeparator(value: unknown): StatusLineSeparatorStyle | null {
   return (SEPARATOR_STYLES as readonly string[]).includes(normalized)
     ? (normalized as StatusLineSeparatorStyle)
     : null;
+}
+
+function normalizeNerdFonts(value: unknown): NerdFontsSetting {
+  if (typeof value === "boolean") return value;
+  return "auto";
 }
 
 function normalizeCustomItemId(value: unknown): string | null {
@@ -375,6 +382,7 @@ export function parsePowerlineConfig(value: unknown, presets: readonly StatusLin
     layout: null,
     invalidLayoutSegments: [],
     separator: null,
+    nerdFonts: "auto",
     segmentOptions: {},
     placement: "above",
     invalidPlacement: null,
@@ -412,6 +420,7 @@ export function parsePowerlineConfig(value: unknown, presets: readonly StatusLin
     layout,
     invalidLayoutSegments,
     separator: normalizeSeparator(value.separator),
+    nerdFonts: normalizeNerdFonts(value.nerdFonts),
     segmentOptions: normalizeSegmentOptions(value),
     placement,
     invalidPlacement,

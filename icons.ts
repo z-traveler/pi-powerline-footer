@@ -162,11 +162,19 @@ export const ASCII_SEPARATORS: SeparatorChars = {
   dot: ".",
 };
 
-// Infer Nerd Font support from environment overrides and terminal-name heuristics.
+let configuredNerdFonts: boolean | null = null;
+
+export function setConfiguredNerdFonts(mode: boolean | "auto" | undefined): void {
+  configuredNerdFonts = typeof mode === "boolean" ? mode : null;
+}
+
+// Infer Nerd Font support from environment overrides, settings, and terminal-name heuristics.
 export function hasNerdFonts(): boolean {
   // User can set this env var to force Nerd Fonts
   if (process.env.POWERLINE_NERD_FONTS === "1") return true;
   if (process.env.POWERLINE_NERD_FONTS === "0") return false;
+
+  if (configuredNerdFonts !== null) return configuredNerdFonts;
   
   // Check for Ghostty (survives into tmux via GHOSTTY_RESOURCES_DIR)
   if (process.env.GHOSTTY_RESOURCES_DIR) return true;
